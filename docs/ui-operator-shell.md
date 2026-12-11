@@ -456,8 +456,10 @@ choice:
   reach. The selection file is what the next run reads, and making QR codes must not change it.
   `tests/ui/test_data_mode.py` and `tests/ui/test_data_screen_smoke.py` hold both.
 
-Coverage and the issue report are not drawn there: both count what a run would do, and nothing
-is published. Rows say *QR code*, *no barcode* or *not a barcode* (`batch_grid.qr_status`, using
+It needs **only the product list**: `Batch.has_list` (`lib/batch.py`) — the selection on disk and
+read — rather than `Batch.ready`, which also wants the export. A run's step 5 still waits for
+both. The video sign-off sheet was never part of either. Coverage and the issue report are not
+drawn there: both count what a run would do, and nothing is published. Rows say *QR code*, *no barcode* or *not a barcode* (`batch_grid.qr_status`, using
 `lib/gtin.py`), and nothing else is asked — not the export, not a page. A folded *Barcodes not on
 the list* box adds typed barcodes to the ticked ones (`qr_panel.extra_box`, `qr_panel.combined`).
 

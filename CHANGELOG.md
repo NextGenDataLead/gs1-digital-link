@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code at the end of a links run, which needs a page. Step 4 of the Data screen now has a fourth
   choice, set apart from the three runs: **QR codes only — no run, nothing published**. Tick the
   products in step 5 (and type any barcode not on the list in a folded box), then press **Make QR
-  codes**, where Next usually is. It makes the codes from the barcodes alone, also for products
-  not in the export; `python -m scripts.render_qr` does the same in a terminal. It writes files
+  codes**, where Next usually is. It needs only the product list — not the GS1 export, not the
+  video sign-off sheet — and makes the codes from the barcodes alone, also for products not in
+  the export; `python -m scripts.render_qr` does the same in a terminal. It writes files
   and nothing else: it is not a run type, is never saved with the selection, saves no selection,
   and asks for no confirmation. A phone that scans such a code gets GS1's *Not Found* until the
   product's GS1 link exists; then the same printed code leads to the page, with no reprint. The

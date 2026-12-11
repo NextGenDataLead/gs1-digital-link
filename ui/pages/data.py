@@ -215,6 +215,9 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         shows_qr = [False]
         in_flight = [False]
         ready = False
+        #: The product list alone is on disk and read — enough for QR codes only, which needs
+        #: neither the export nor the sign-off sheet.
+        has_list = False
 
         theme.jumps(
             [
@@ -231,7 +234,7 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
 
             A new list (or none) renumbers every row, so the remembered unticks go with it.
             """
-            nonlocal ready
+            nonlocal ready, has_list
             if which in {"list", "cleared"}:
                 for held in (ticks, qr_ticks):
                     held.unticked.clear()
@@ -242,6 +245,7 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
                 draw_typed()
             in_force = context.batch_in_force(cfg)
             ready = in_force is not None and in_force.ready
+            has_list = in_force is not None and in_force.has_list
             # Disabled here; the grid turns it on once a product is ticked — see ``draw_choose``.
             onward.disable()
             draw_choose()
@@ -278,13 +282,14 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
             # Counted again by whichever grid is drawn below — none, when there is no batch.
             ticked[0] = 0
             with selection:
-                if ready and mode.qr:
+                if has_list and mode.qr:
                     quality.clear()
                     with coverage:
                         theme.band(
                             "QR codes only is not a run, so there is nothing to count here and no "
                             "issue report: nothing is published. Step 5 says which ticked "
-                            "barcodes make a QR code.",
+                            "barcodes make a QR code. It needs only the product list — not the "
+                            "export, not the video sign-off sheet.",
                             "quiet",
                         )
                     _choose_qr(cfg, cid, caption, qr_ticks, qr_pick, chosen=count_ticked)
@@ -307,8 +312,9 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
                 elif mode.qr:
                     caption.text = batch_grid.qr_line(0, 0)
                     theme.band(
-                        "Upload the selection list and the export (steps 1 and 2) to tick "
-                        "products here — or type the barcodes in the box below.",
+                        "Upload the product selection list (step 1) to tick products here — the "
+                        "export and the video sign-off sheet are not needed for QR codes. Or "
+                        "type the barcodes in the box below.",
                         "quiet",
                     )
                 else:

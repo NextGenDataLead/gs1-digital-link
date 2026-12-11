@@ -205,6 +205,9 @@ when a product needs its QR code on the packaging before it has a page on the we
   then the phone shows GS1's *Not Found*. When a later links run makes the link, **the same printed
   code** starts leading to the page. Nothing needs reprinting.
 
+It needs **only the product selection list** (step 1). The GS1 export and the video sign-off
+sheet are not needed: a QR code is made from the barcode alone.
+
 Choose **QR codes only** in step 4 and tick the products in step 5 as usual. Every row with a real
 barcode can get a code, also a product that is not in the GS1 export or has no page; a row whose
 barcode is blank or wrong is listed under *Cannot get a QR code*. For a barcode that is not on your

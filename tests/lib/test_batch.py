@@ -132,6 +132,22 @@ def test_a_selection_that_will_not_read_is_present_but_not_ready(client: Path) -
     assert not batch.ready
 
 
+def test_the_list_alone_is_enough_for_qr_codes_but_not_for_a_run(client: Path) -> None:
+    """A QR code is the barcode alone: QR codes only waits on neither the export nor a sheet."""
+    _list(client / PROCESS_DIR / "selection" / "selections.xlsx", [GTIN_A])
+
+    batch = _describe(client)
+    assert batch.has_list
+    assert not batch.ready
+
+
+def test_a_list_that_will_not_read_is_not_enough_for_qr_codes(client: Path) -> None:
+    (client / PROCESS_DIR / "selection").mkdir(parents=True, exist_ok=True)
+    (client / PROCESS_DIR / "selection" / "selections.xlsx").write_bytes(b"not a workbook")
+
+    assert not _describe(client).has_list
+
+
 # --- Which export the ticks were chosen against ------------------------------
 
 
