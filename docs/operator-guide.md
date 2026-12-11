@@ -213,6 +213,14 @@ same folder, as the QR codes a links run makes.
 A barcode with a typing error is refused by name — *"the last digit should be 7"* — and the
 others are still made. Correct it and press the button again: making a code twice changes nothing.
 
+**In a links batch**, a ticked product with no page online cannot get its GS1 link yet, so the
+run leaves it out. That covers a product with no *Link naar site* and no page published by this
+tool, and one whose page address does not load. Under the problems in step 5 the screen says how
+many there are and offers **Put these … in the QR codes box**. That fills the box with exactly
+those barcodes, replacing what was in it, and takes you there. Nothing is made until you press
+**Make QR codes**. A product whose address is on another website is not offered: correct the
+address instead.
+
 Nothing is written to the website or to GS1, so there is no confirmation to give. A barcode that is
 not the client's own still gets a code, but only that brand owner can decide where a phone goes.
 

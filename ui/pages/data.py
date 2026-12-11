@@ -182,6 +182,8 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         mapping = video_map_panel.session_for(cid, cfg)
         #: The grid's save, hoisted so the Next button can call it. Empty until there is a grid.
         commit: dict[str, Callable[[], bool]] = {}
+        #: What fills the QR codes box — the section is drawn last, so this is empty until then.
+        qr_fill: list[qr_panel.Fill] = []
         ready = False
 
         theme.jumps(
@@ -226,6 +228,10 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
             if not ready:
                 quality.clear()
 
+        def offer_qr(barcodes: list[str]) -> None:
+            if qr_fill:
+                qr_fill[0](barcodes)
+
         def reported(built: IssueReport) -> None:
             quality.clear()
             with quality:
@@ -250,6 +256,7 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
                         chosen=count_ticked,
                         recheck=draw_choose,
                         reported=reported,
+                        offer_qr=offer_qr,
                     )
                 else:
                     caption.text = ""
@@ -318,8 +325,10 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
 
         onward, caption = theme.onward("Next", save_and_go)
         batch_changed("")
-        # Below Next, because it is not part of the batch: no run, nothing published.
-        qr_panel.section(cfg, cid)
+        # Below Next, because it is not part of the batch: no run, nothing published. Drawn after
+        # step 5, which offers its products with no page for QR codes — so step 5 reaches the box
+        # through this slot, read when its button is pressed.
+        qr_fill.append(qr_panel.section(cfg, cid))
 
 
 # --- Step 5 and the funnel ---------------------------------------------------------
@@ -337,11 +346,13 @@ def _choose(  # noqa: PLR0913 — the client, the save, its caption, the ticks, 
     chosen: Callable[[int], None],
     recheck: Callable[[], None],
     reported: Callable[[IssueReport], None],
+    offer_qr: qr_panel.Fill,
 ) -> None:
     """Read the list and the export, decide eligibility once, and build step 5 under it.
 
     ``chosen`` hears how many ticked products can run, every time that changes. ``recheck``
     rebuilds this step — called once the link checks of a links-only batch come back.
+    ``offer_qr`` fills the QR codes box, for a links batch's ticked products with no page online.
     """
     assert cfg.process_list is not None  # a batch is only ready with a list
     try:
@@ -419,6 +430,7 @@ def _choose(  # noqa: PLR0913 — the client, the save, its caption, the ticks, 
             target=batch.path,
             links_only=links_only,
             report=report,
+            offer_qr=offer_qr,
         )
 
 

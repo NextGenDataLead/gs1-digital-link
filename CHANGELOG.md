@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *Not Found* until the product's GS1 link exists; then the same printed code leads to the page,
   with no reprint. The files are the same as a links run's, in the same folder. A barcode with a
   wrong last digit is refused by name, and the rest are still made.
+- **A links batch offers QR codes for its products with no page online.** On the Data screen, in
+  links mode, the ticked products with nothing online to link to (no *Link naar site* and no page
+  of ours, or an address on the site that does not load) get a line under the link problems and a
+  button that puts exactly those barcodes in the QR codes box. The operator still presses *Make
+  QR codes*; the links run itself is unchanged and still leaves those products out.
 
 ### Changed
 - **A links run names its QR files by the 14-digit barcode**, as the QR-only command does and as

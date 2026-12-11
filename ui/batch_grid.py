@@ -44,7 +44,7 @@ from lib.errors import ProcessListError
 from lib.issue_report import Issue, selection_issues
 from lib.process_list import ProcessListSheet
 from lib.records import ProductRecord
-from ui import process_list_edit, theme
+from ui import process_list_edit, qr_panel, theme
 
 #: The row key: a row's position in the sheet as first read. Fixed when the grid is built and
 #: never renumbered — see ``ProcessListSheet.keeping`` for what accumulating edits does instead.
@@ -248,6 +248,18 @@ def row_status(gtin: str | None, exported: set[str], verdict: Eligibility) -> tu
     return CAN_RUN, ""
 
 
+def no_page_barcodes(ticked: list[dict[str, Any]], verdict: Eligibility) -> list[str]:
+    """The ticked products with no page online, once each, in list order — what step 5 offers
+    for QR codes in a links batch (:attr:`lib.eligibility.LinkIssue.no_page`). Pure."""
+    seen: dict[str, None] = {}
+    for row in ticked:
+        gtin = row[_GTIN]
+        issue = verdict.bad_link.get(gtin) if gtin else None
+        if issue is not None and issue.no_page:
+            seen.setdefault(gtin)
+    return list(seen)
+
+
 def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, caption, ticks, funnel
     sheet: ProcessListSheet,
     products: list[ProductRecord],
@@ -262,6 +274,7 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
     target: Path,
     links_only: bool = False,
     report: Callable[[list[Issue], list[tuple[str, str]]], None] | None = None,
+    offer_qr: qr_panel.Fill | None = None,
 ) -> None:
     """Step 5: every row of the list, ticked or not, and under it what the ticked ones still need.
 
@@ -280,6 +293,8 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         links_only: The batch publishes GS1 links only — its problems are links, not data.
         report: Called with the ticked products' issues and the ticked ``(barcode, name)``
             whenever the ticks change — the client's issue report follows the selection.
+        offer_qr: Fills the screen's QR codes box. Given, a links batch offers its ticked products
+            with no page online for QR codes, under the link problems. It never runs anything.
     """
     exported = {product.gtin14 for product in products}
     columns = [
@@ -328,6 +343,9 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         issues.clear()
         with issues:
             _issue_tables(columns, ticked, links_only=links_only)
+            barcodes = no_page_barcodes(ticked, verdict) if links_only else []
+            if offer_qr is not None and barcodes:
+                qr_panel.offer(barcodes, offer_qr)
             chosen = {row[_GTIN] for row in ticked}
             for gtin, kind, sentence in shared_barcode_notes(sheet, names):
                 if gtin in chosen:

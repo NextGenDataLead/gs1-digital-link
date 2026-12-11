@@ -64,3 +64,14 @@ def test_a_pasted_token_that_looks_like_an_option_stays_a_barcode(pasted: str) -
 
     assert args.barcode == ["8713195002927", pasted]
     assert args.from_list is False
+
+
+def test_the_offer_names_how_many_and_says_the_till_works_now() -> None:
+    one = qr_panel.offer_text(1)
+    three = qr_panel.offer_text(3)
+
+    assert one.startswith("1 ticked product has no page online yet")
+    assert three.startswith("3 ticked products have no page online yet")
+    assert "till" in three
+    assert qr_panel.offer_label(1) == "Put it in the QR codes box"
+    assert qr_panel.offer_label(3) == "Put these 3 in the QR codes box"

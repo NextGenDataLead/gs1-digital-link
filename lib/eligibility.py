@@ -54,10 +54,18 @@ CHECKING: Final = "checking the link…"
 
 @dataclass(frozen=True)
 class LinkIssue:
-    """Why a links-only product cannot run: its target, and what is wrong with it."""
+    """Why a links-only product cannot run: its target, and what is wrong with it.
+
+    ``no_page`` is set when nothing is online to point at — no address and no page of ours, or an
+    address on the client's site that was checked and does not load, whoever made the page. Such a
+    product can still get a QR code now: a till reads it as the barcode, and a phone reaches the
+    page once it exists and the link is made. An address on another host or one still being checked
+    is not ``no_page``: the first is an address to fix, the second is not known yet.
+    """
 
     url: str | None
     problem: str
+    no_page: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,13 +127,18 @@ def links_eligibility(
         gtin14 = product.gtin14
         url = targets.get(gtin14)
         if url is None:
-            bad[gtin14] = LinkIssue(None, NO_TARGET)
+            bad[gtin14] = LinkIssue(None, NO_TARGET, no_page=True)
             continue
         problem = host_problem(url, cfg.wordpress.site_url)
-        if problem is None:
-            problem = CHECKING if checked is None or url not in checked else checked[url]
         if problem is not None:
             bad[gtin14] = LinkIssue(url, problem)
+            continue
+        if checked is None or url not in checked:
+            bad[gtin14] = LinkIssue(url, CHECKING)
+            continue
+        answer = checked[url]
+        if answer is not None:
+            bad[gtin14] = LinkIssue(url, answer, no_page=True)
     return Eligibility(bad_link=bad)
 
 

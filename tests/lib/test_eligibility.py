@@ -283,8 +283,40 @@ def test_a_links_only_product_is_stopped_only_by_its_link(tmp_path: Path) -> Non
     assert verdict.bad_link[_B] == LinkIssue(
         "https://elsewhere.test/b/", "not on the client's site (wp.test)"
     )
-    assert verdict.bad_link[_C] == LinkIssue("https://wp.test/product/gone/", "404")
-    assert verdict.bad_link[_D] == LinkIssue(None, NO_TARGET)
+    assert verdict.bad_link[_C] == LinkIssue("https://wp.test/product/gone/", "404", no_page=True)
+    assert verdict.bad_link[_D] == LinkIssue(None, NO_TARGET, no_page=True)
+
+
+def test_no_page_marks_a_product_with_nothing_online_to_point_at(tmp_path: Path) -> None:
+    """Operator, 2026-12-11: no address and no page of ours, or an address on the site that does
+    not load — those can get a QR for the till now. A wrong host or an unchecked link cannot:
+    the first is an address to fix, the second is not known yet."""
+    cfg = _config(_media(tmp_path, publish_without_video=False))
+    targets = {
+        _A: "https://wp.test/product/gone/",
+        _B: "https://elsewhere.test/b/",
+        _C: "https://wp.test/product/pending/",
+    }
+    checked = {"https://wp.test/product/gone/": "the page does not exist (404)"}
+
+    verdict = eligibility_for(cfg, _products(), Mode.LINKS, targets=targets, checked=checked)
+
+    assert {gtin: issue.no_page for gtin, issue in verdict.bad_link.items()} == {
+        _A: True,
+        _B: False,
+        _C: False,
+        _D: True,
+    }
+
+
+def test_something_that_is_not_a_web_address_is_not_called_no_page(tmp_path: Path) -> None:
+    cfg = _config(_media(tmp_path, publish_without_video=False))
+
+    verdict = eligibility_for(
+        cfg, [_product(_A)], Mode.LINKS, targets={_A: "wp.test/a"}, checked={}
+    )
+
+    assert verdict.bad_link[_A] == LinkIssue("wp.test/a", "not a web address")
 
 
 def test_an_unchecked_link_cannot_run_yet(tmp_path: Path) -> None:

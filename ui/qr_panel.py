@@ -10,6 +10,7 @@ permanent choices easier to misread. It runs the same command a terminal would,
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any, Final
 
 from nicegui import ui
@@ -34,14 +35,55 @@ _EXPLAIN: Final = (
 )
 
 
+#: Scroll the section into view. Nothing on the Data screen is rebuilt when the box is filled, so
+#: the element is where it is — unlike the Publish screen, which has to wait for it to settle.
+_SCROLL_TO_SECTION: Final = (
+    "document.getElementById('qr')?.scrollIntoView({behavior: 'smooth', block: 'start'})"
+)
+
+#: What fills the box from elsewhere on the screen: the barcodes, replacing what was there.
+Fill = Callable[[list[str]], None]
+
+
+def offer_text(count: int) -> str:
+    """The line under a links batch's problems that points its products with no page at QR codes.
+
+    Pure, so the words are pinned. Not automatic in the links run, on purpose: a QR code from a
+    links run means "leads to the page", and the operator still presses Make QR codes.
+    """
+    has = "product has" if count == 1 else "products have"
+    them = "it" if count == 1 else "them"
+    return (
+        f"{count} ticked {has} no page online yet, so this links run leaves {them} out. "
+        f"{'It' if count == 1 else 'They'} can still get a QR code now: a till reads it as the "
+        "barcode, and a phone reaches the page once the page is online and the link is made — "
+        "the same printed code, no reprint."
+    )
+
+
+def offer_label(count: int) -> str:
+    """The button beside :func:`offer_text`. Pure."""
+    return "Put it in the QR codes box" if count == 1 else f"Put these {count} in the QR codes box"
+
+
+def offer(barcodes: list[str], fill: Fill) -> None:
+    """Draw the offer: what is wrong, in a warning, and a button that fills the box. Not a run."""
+    theme.band(offer_text(len(barcodes)), "warn")
+    theme.quiet_action(offer_label(len(barcodes)), lambda: fill(barcodes))
+
+
 def split_barcodes(text: str) -> list[str]:
     """The barcodes in what was typed or pasted, in order, blanks dropped. Not validated here:
     the command refuses a wrong one by name, which says more than a box that will not accept it."""
     return [token for token in _SEPARATORS.split(text) if token]
 
 
-def section(cfg: ClientConfig, cid: str) -> None:
-    """Draw the section: a box for barcodes, a way to fill it from the list, and the button."""
+def section(cfg: ClientConfig, cid: str) -> Fill:
+    """Draw the section: a box for barcodes, a way to fill it from the list, and the button.
+
+    Returns what fills the box from elsewhere on the screen — step 5's offer, for a links batch's
+    products with no page. It only fills and scrolls: Make QR codes stays the operator's press.
+    """
     with theme.section("QR codes", anchor="qr", explain=_EXPLAIN):
         ui.label(
             "Only need QR codes? No run is needed: type or paste the barcodes, then Make QR "
@@ -67,6 +109,11 @@ def section(cfg: ClientConfig, cid: str) -> None:
             box.value = "\n".join(barcodes)
             theme.notify_ok(f"{len(barcodes)} barcode(s) from the product list.")
 
+        def fill_with(barcodes: list[str]) -> None:
+            box.value = "\n".join(barcodes)
+            ui.run_javascript(_SCROLL_TO_SECTION)
+            theme.notify_ok(f"{len(barcodes)} barcode(s) in the QR codes box. Press Make QR codes.")
+
         async def go() -> None:
             barcodes = split_barcodes(box.value or "")
             if not barcodes:
@@ -82,6 +129,7 @@ def section(cfg: ClientConfig, cid: str) -> None:
             theme.action("Make QR codes", go)
             if cfg.process_list is not None:
                 theme.quiet_action("Fill in every barcode on the product list", fill)
+    return fill_with
 
 
 def _show(payload: Any, outcome: runner.CommandResult) -> None:

@@ -29,6 +29,7 @@ from ui.batch_grid import (  # noqa: E402
     Funnel,
     batch_of,
     funnel,
+    no_page_barcodes,
     row_status,
     runnable_keys,
     save_line,
@@ -159,6 +160,29 @@ def test_a_link_still_being_checked_reads_as_checking_not_broken() -> None:
     assert row_status(_A, {_A, _B}, verdict) == (CHECKING_LINK, CHECKING)
     assert row_status(_B, {_A, _B}, verdict)[0] == LINK_PROBLEM
     assert {CHECKING_LINK, LINK_PROBLEM}.isdisjoint(RUNNABLE)
+
+
+# --- products with no page online: offered for QR codes ---------------------------
+
+
+def test_the_qr_offer_names_ticked_products_with_no_page_once_in_list_order() -> None:
+    verdict = Eligibility(
+        bad_link={
+            _A: LinkIssue(None, "no page", no_page=True),
+            _B: LinkIssue("https://elsewhere/b", "not on the client's site", no_page=False),
+            _C: LinkIssue("https://x/c", CHECKING),
+            _D: LinkIssue("https://x/d", "the page does not exist (404)", no_page=True),
+        }
+    )
+    rows = _rows(_D, _A, _B, _C, _D, _E)
+
+    assert no_page_barcodes(rows, verdict) == [_D, _A]
+
+
+def test_the_qr_offer_leaves_out_what_is_not_ticked() -> None:
+    verdict = Eligibility(bad_link={_A: LinkIssue(None, "no page", no_page=True)})
+
+    assert no_page_barcodes(_rows(_B, None), verdict) == []
 
 
 # --- what a restart ticks, and what Next writes ---------------------------------

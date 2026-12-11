@@ -449,6 +449,23 @@ is written, and a guess from the prefix would sometimes be wrong. For a QR alone
 product list* reads the list as uploaded, not the saved selection, because the selection holds only
 products ticked for a run.
 
+**A links batch offers its products with no page online for QR codes, and the links run does
+not make them itself.** Operator, 2026-12-11. Step 5, in links mode, puts a line under the link
+problems for the ticked products that have nothing online to point at, with a button that fills
+the QR box with exactly those barcodes and scrolls to it (`qr_panel.offer`, the `Fill` handle
+returned by `qr_panel.section`, and `batch_grid.no_page_barcodes`). Which products count is
+`LinkIssue.no_page` in `lib/eligibility.py`: no target at all, or an address on the client's host
+that was checked and does not load, whoever made the page. An address on another host and a
+link still being checked are left out: the first is an address to fix, the second is not known
+yet. Ticked only, so it follows the ticks like the *Link doesn't work* table.
+
+The links run was not taught to do this itself, for three reasons. A QR from a links run means
+"leads to the page", and mixing in codes that lead to *Not Found* blurs that, with nothing to
+remind anyone to make the link later. The links run is the gated, permanent path, and a branch in
+it touches the plan, the run, the result sheet and the gates to save one click. And its refusal to
+point a GS1 record at a page that does not serve must stay as it is. The button only fills a box:
+*Make QR codes* stays the operator's own press.
+
 
 ### The videos, on the Data screen
 
