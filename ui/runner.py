@@ -345,6 +345,27 @@ def build_video_map_argv(client_id: str | None, *, check: bool = True) -> list[s
     return argv
 
 
+def render_qr_argv(client_id: str | None, barcodes: list[str]) -> list[str]:
+    """QR files for these barcodes, and nothing else: no page, no GS1 link, no run.
+
+    An empty list is refused here rather than sent, so the command's "no barcodes" usage error is
+    something only a terminal user meets.
+
+    One ``--barcode=…`` per barcode, joined by ``=``: the box takes whatever was pasted, and a token
+    like ``--from-list`` or ``-x`` passed bare would be read as an option — adding the whole list,
+    or failing the batch — instead of being refused by name as a barcode.
+    """
+    if not barcodes:
+        raise ValueError("refusing to build a QR command with no barcodes")
+    return [
+        "-m",
+        "scripts.render_qr",
+        *([client_id] if client_id else []),
+        "--json",
+        *(f"--barcode={barcode}" for barcode in barcodes),
+    ]
+
+
 def reconcile_argv(client_id: str | None) -> list[str]:
     """Compare the live site against ``state.json``.
 

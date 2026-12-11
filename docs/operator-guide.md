@@ -193,6 +193,29 @@ tables, and *selected* in Coverage showing exactly the number of products you me
 or ask the maintainer for a fresh copy — do not go looking for the file in a folder to replace by
 hand.
 
+### QR codes only — no run needed
+
+**QR codes**, at the very bottom of the Data screen under Next, makes QR codes for barcodes
+without a page, a GS1 link or a run. Use it when a product needs its QR code on the packaging
+before it has a page on the website.
+
+- **At the till**, the code is read as the barcode, from the day it is printed. The shop's
+  scanner has to read QR codes, so keep the normal barcode on the pack as well.
+- **On a phone**, the code leads to the product page only once the product has a GS1 link. Until
+  then the phone shows GS1's *Not Found*. When a later links run makes the link, **the same printed
+  code** starts leading to the page. Nothing needs reprinting.
+
+Type or paste the barcodes into the box, one per line (a column copied from Excel works), or press
+**Fill in every barcode on the product list**. Then press **Make QR codes**. The screen says how
+many it made and in which folder; **Open the QR folder** opens it. They are the same files, in the
+same folder, as the QR codes a links run makes.
+
+A barcode with a typing error is refused by name — *"the last digit should be 7"* — and the
+others are still made. Correct it and press the button again: making a code twice changes nothing.
+
+Nothing is written to the website or to GS1, so there is no confirmation to give. A barcode that is
+not the client's own still gets a code, but only that brand owner can decide where a phone goes.
+
 ### Videos — and the sheet the client sends back
 
 A product without a confirmed video in a language is **still published** — just without a video

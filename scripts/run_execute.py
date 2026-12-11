@@ -1134,7 +1134,9 @@ def _render_qr_for(cfg: ClientConfig, row: PlanRow) -> list[Path]:
     return render_qr(
         uri=_digital_link_url(cfg, row),
         output_dir=Path("output") / cfg.client_id / "qr",
-        gtin=row.gtin,
+        # By the 14-digit form, as the URI is: an export can carry 13 digits, and
+        # ``scripts.render_qr`` and ``lib.complete_scope._qr_gtins`` both mean GTIN-14.
+        gtin=row.product.gtin14,
         formats=cfg.qr.formats,
         size_mm=cfg.qr.size_mm,
         ecc=cfg.qr.error_correction,

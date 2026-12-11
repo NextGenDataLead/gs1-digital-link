@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **QR codes without a page or a GS1 link.** The QR on a pack is read at the till as the barcode,
+  so a product needs it before it has a page on the website. Until now the tool only made a QR
+  code at the end of a links run, which needs a page. The new **QR codes** section at the bottom
+  of the Data screen (and `python -m scripts.render_qr`) makes them from the barcodes alone: typed,
+  pasted, or every barcode on the product list. It writes files and nothing else, so it is not a
+  fourth run type and asks for no confirmation. A phone that scans such a code gets GS1's
+  *Not Found* until the product's GS1 link exists; then the same printed code leads to the page,
+  with no reprint. The files are the same as a links run's, in the same folder. A barcode with a
+  wrong last digit is refused by name, and the rest are still made.
+
+### Changed
+- **A links run names its QR files by the 14-digit barcode**, as the QR-only command does and as
+  the report of everything live already assumed. For an export that carries 14-digit barcodes,
+  as Noviplast's does, nothing changes. An export with 13-digit barcodes used to get
+  `8713195002927.svg` and now gets `08713195002927.svg`: the same code under one name.
+
 ## [0.7.1] - 2026-11-24
 
 ### Fixed

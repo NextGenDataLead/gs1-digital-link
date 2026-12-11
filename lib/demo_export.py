@@ -54,6 +54,7 @@ from lib.gdsn_layout import (
     measurement_columns,
     multislot_cells,
 )
+from lib.gtin import check_digit
 
 #: A case-level row's unit descriptor, present so that skipping it is exercised, not assumed.
 _CASE_UNIT: Final = "CASE"
@@ -84,17 +85,6 @@ _MM: Final = "MMT"
 
 #: The invented brand. One brand across the catalogue, as a single client's feed has.
 BRAND: Final = "Demoplast"
-
-
-def check_digit(body: str) -> str:
-    """The GS1 check digit for ``body`` — the code without it.
-
-    Weights alternate 3-1 from the **right**, which is why this walks the reversed string: the
-    weighting is anchored to the check digit's own position, not to the code's length, so writing
-    it left to right gets GTIN-13 and GTIN-14 opposite ways round.
-    """
-    total = sum(int(d) * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(body)))
-    return str((10 - total % 10) % 10)
 
 
 def _gtin(serial: int) -> str:

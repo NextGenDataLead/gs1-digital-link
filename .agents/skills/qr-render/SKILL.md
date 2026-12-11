@@ -16,7 +16,7 @@ each encoding the product's GS1 Digital Link URI. In the pilot this runs as part
 
 Drives `lib/qr.py`. For each GTIN it builds the Digital Link URI from
 the client's `digital_link_url_pattern`, then renders one file per requested format to
-`output/{client}/qr/{gtin}.{ext}`. The renderer uppercases the URI's scheme and host (the GTIN path
+`output/{client}/qr/{gtin14}.{ext}`. The renderer uppercases the URI's scheme and host (the GTIN path
 is untouched) so the whole string falls in the QR alphanumeric set for a denser symbol; SVG output is
 deterministic and byte-identical for identical inputs (§6.4), and EPS is greyscale-converted (the EPS
 writer rejects 1-bit mode). Tone is **concise and business-like, not conversational**.
@@ -41,7 +41,8 @@ writer rejects 1-bit mode). Tone is **concise and business-like, not conversatio
 
 3. **Render.** Call `render_qr(uri, output_dir, gtin, formats, size_mm, ecc, dpi)` with
    `output_dir` = `output/{client}/qr` and the rest from the client's `qr` config. The output
-   filename is `{gtin}.{format}`; the directory is created if absent. It returns the written paths.
+   filename is `{gtin14}.{format}` (the 14-digit form, as `run_execute` passes it); the directory
+   is created if absent. It returns the written paths.
 
 4. **Present output paths (§10.4).** List the written files verbatim:
    ```
@@ -49,6 +50,27 @@ writer rejects 1-bit mode). Tone is **concise and business-like, not conversatio
      02987653000374.svg
      02987653000374.png
    ```
+
+## Making QR codes without a page or a link
+
+A QR code needs **only the barcode**: it holds `id.gs1.org/01/{gtin14}`, which depends on neither a
+page nor a GS1 link. A till reads it as the barcode from day one; a phone gets GS1's *Not Found*
+until a links run writes the link, and then the same printed code leads to the page. So when the
+operator wants QR codes for products that have no page yet, use the command, not a run:
+
+```
+python -m scripts.render_qr [CLIENT_ID] --barcode 8713195002927 8713195002149
+python -m scripts.render_qr [CLIENT_ID] --from-list      # every barcode on the uploaded product list
+```
+
+It writes `output/{client}/qr/{gtin14}.{ext}` and nothing else — no WordPress, no GS1, no ledger —
+and refuses a barcode with a wrong check digit by name (exit 1) while making the rest. The files are
+byte-identical to the ones a links run makes. It is not a publish mode and needs no gate. In the
+operator shell it is the **QR codes** section at the bottom of the Data screen.
+
+Say what a scan will do before handing the files over: the till works now, a phone only after the
+link exists. For a barcode that is not the client's own, the code can still be drawn, but only that
+brand owner can make it lead anywhere; say so rather than refusing.
 
 ## The Python API
 

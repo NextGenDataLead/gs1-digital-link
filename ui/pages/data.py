@@ -70,6 +70,7 @@ from ui import (
     handover,
     process_list_edit,
     progress,
+    qr_panel,
     runner,
     theme,
     video_map_panel,
@@ -190,6 +191,7 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
                 ("Coverage", "coverage"),
                 ("Choose", "choose"),
                 ("Issue report", "issue-report"),
+                ("QR codes", "qr"),
             ]
         )
 
@@ -316,6 +318,8 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
 
         onward, caption = theme.onward("Next", save_and_go)
         batch_changed("")
+        # Below Next, because it is not part of the batch: no run, nothing published.
+        qr_panel.section(cfg, cid)
 
 
 # --- Step 5 and the funnel ---------------------------------------------------------
@@ -493,6 +497,9 @@ def _mode_section(current: Mode | None, picked: Callable[[Mode], None]) -> None:
             ui.label(
                 "A links-only batch writes no page, so the Content step is passed over."
             ).classes("note")
+        with ui.row().classes("items-center gap-1 mt-2"):
+            ui.label("Only need QR codes? That needs no run:").classes("note")
+            ui.link("QR codes, at the bottom of this screen", "#qr").classes("note")
 
 
 def _uploaded(config: ProcessListConfig, batch: ProcessListSheet) -> ProcessListSheet:
