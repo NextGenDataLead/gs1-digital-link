@@ -105,15 +105,21 @@ class ProcessListSheet:
         return _coerce_gtin(row[self.gtin_index])
 
     def barcode_at(self, index: int) -> str | None:
-        """The barcode cell at this position as written — **not** padded — or ``None`` if blank.
+        """The barcode at this position, for checking the barcode itself, or ``None`` if blank.
 
-        For checking the barcode itself (:func:`lib.gtin.to_gtin14`): padding first would make a
-        seven-digit typo a valid-length GTIN-14 and report a check digit for a number nobody typed.
+        A **text** cell is returned as written, not padded: padding first would make a seven-digit
+        typo a valid-length GTIN-14 and report a check digit for a number nobody typed. A
+        **number** cell is padded to 14, as :meth:`gtin14_at` does: Excel drops a barcode's leading
+        zeros when it stores it as a number, so its length no longer says anything, and refusing it
+        would refuse valid barcodes. Its check digit still applies.
         """
         row = self.rows[index]
         if not 0 <= self.gtin_index < len(row):
             return None
-        return barcode_text(row[self.gtin_index])
+        value = row[self.gtin_index]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return _coerce_gtin(value)
+        return barcode_text(value)
 
     def listed_gtins(self) -> frozenset[str]:
         """Every GTIN in the sheet, normalised to 14 digits. Duplicates collapse."""

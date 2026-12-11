@@ -260,7 +260,7 @@ def qr_status(cell: str | None) -> tuple[str, str]:
     """A row's ``(status, detail)`` for QR codes only, from its barcode cell **as written**. Pure.
 
     A QR code needs the barcode and nothing else — not the export, not a page — so the only thing
-    that stops one is a barcode that is not a barcode. The cell is checked unpadded
+    that stops one is a barcode that is not a barcode. A text cell is checked as written
     (:meth:`lib.process_list.ProcessListSheet.barcode_at`): padded first, a seven-digit typo would
     pass the length check. The detail is :func:`lib.gtin.to_gtin14`'s sentence, the one the
     command would refuse it with.

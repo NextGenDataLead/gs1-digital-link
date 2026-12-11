@@ -212,16 +212,23 @@ def test_a_blank_cell_or_a_wrong_barcode_cannot_and_says_why() -> None:
     assert qr_status("n/a") == (NOT_A_BARCODE, "n/a: a barcode is digits only")
 
 
-def test_the_cell_is_checked_as_written_not_padded_to_fourteen() -> None:
+def test_a_text_cell_is_checked_as_written_not_padded_to_fourteen() -> None:
     """Padded first, a seven-digit typo is a valid-length GTIN-14 with a matching check digit."""
-    sheet = ProcessListSheet(Path("x.xlsx"), ["EAN"], [["1234565"], [8713195002927.0], [None]], 0)
+    sheet = ProcessListSheet(Path("x.xlsx"), ["EAN"], [["1234565"], [None]], 0)
 
     assert sheet.gtin14_at(0) == "00000001234565"
     assert sheet.barcode_at(0) == "1234565"
     assert qr_status(sheet.barcode_at(0))[0] == NOT_A_BARCODE
-    assert sheet.barcode_at(1) == "8713195002927"
+    assert sheet.barcode_at(1) is None
+
+
+def test_a_number_cell_is_padded_because_excel_dropped_its_leading_zeros() -> None:
+    """A UPC-A stored as a number loses its zeros; refusing it would refuse a valid barcode."""
+    sheet = ProcessListSheet(Path("x.xlsx"), ["EAN"], [[12345678905], [8713195002927.0]], 0)
+
+    assert qr_status(sheet.barcode_at(0)) == (QR_CODE, "")
+    assert sheet.barcode_at(1) == "08713195002927"
     assert qr_status(sheet.barcode_at(1)) == (QR_CODE, "")
-    assert sheet.barcode_at(2) is None
 
 
 def test_make_qr_codes_takes_the_ticked_barcodes_that_can_once_in_list_order() -> None:
