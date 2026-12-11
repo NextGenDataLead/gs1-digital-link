@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
 ### Added
 - **QR codes without a page or a GS1 link.** The QR on a pack is read at the till as the barcode,
   so a product needs it before it has a page on the website. Until now the tool only made a QR
