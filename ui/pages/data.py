@@ -70,6 +70,7 @@ from ui import (
     handover,
     process_list_edit,
     progress,
+    qr_panel,
     runner,
     theme,
     video_map_panel,
@@ -105,6 +106,11 @@ _BATCHES: dict[str, _Session] = {}
 #: The rows unticked in step 5, per client, for the life of the process — see :mod:`ui.batch_grid`.
 _TICKS: dict[str, batch_grid.Ticks] = {}
 
+#: QR codes only's own ticks, per client. Copied from the run's when QR codes only is picked, so
+#: the links pointer keeps them — but kept apart, so unticking for a QR job never reaches the
+#: run's ticks, and through them the next saved batch.
+_QR_TICKS: dict[str, batch_grid.Ticks] = {}
+
 
 @dataclass
 class _Mode:
@@ -117,6 +123,25 @@ class _Mode:
 
     value: Mode | None = None
     seeded: bool = False
+    #: QR codes only, step 4's fourth choice — held **beside** ``value``, never in it. It is not a
+    #: run type (:class:`lib.gates.Mode` has three), so it is never saved with the selection and no
+    #: later screen sees it; Next becomes Make QR codes, which saves nothing.
+    qr: bool = False
+
+    def pick(self, mode: Mode) -> None:
+        """One of the three run types, which ends QR codes only."""
+        self.value = mode
+        self.qr = False
+
+    def pick_qr(self) -> None:
+        """QR codes only. ``value`` is left as it was: it is what the saved batch says, and a QR
+        job changes nothing about the batch."""
+        self.qr = True
+
+    def forget(self) -> None:
+        """A new batch is described afresh — see :func:`_forgets_mode`."""
+        self.value = None
+        self.qr = False
 
 
 #: One per client, for the life of the process. See :class:`_Mode`.
@@ -172,6 +197,7 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
 
         session = _BATCHES.setdefault(cid, _Session())
         ticks = _TICKS.setdefault(cid, batch_grid.Ticks())
+        qr_ticks = _QR_TICKS.setdefault(cid, batch_grid.Ticks())
         mode = _MODES.setdefault(cid, _Mode())
         if not mode.seeded:
             mode.value = context.batch_mode(cfg)
@@ -181,7 +207,17 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         mapping = video_map_panel.session_for(cid, cfg)
         #: The grid's save, hoisted so the Next button can call it. Empty until there is a grid.
         commit: dict[str, Callable[[], bool]] = {}
+        #: QR codes only: step 5's ticked barcodes, and the folded box's — empty in a run's mode.
+        qr_pick: dict[str, Callable[[], list[str]]] = {}
+        typed: list[Callable[[], list[str]]] = []
+        #: What *this tab's* button says, and whether its QR job is running. ``mode`` is shared by
+        #: every tab on the client, so the press acts on what this tab shows, never on ``mode``.
+        shows_qr = [False]
+        in_flight = [False]
         ready = False
+        #: The product list alone is on disk and read — enough for QR codes only, which needs
+        #: neither the export nor the sign-off sheet.
+        has_list = False
 
         theme.jumps(
             [
@@ -198,18 +234,22 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
 
             A new list (or none) renumbers every row, so the remembered unticks go with it.
             """
-            nonlocal ready
+            nonlocal ready, has_list
             if which in {"list", "cleared"}:
-                ticks.unticked.clear()
-                ticks.seeded = False
+                for held in (ticks, qr_ticks):
+                    held.unticked.clear()
+                    held.seeded = False
             if _forgets_mode(which):
-                mode.value = None
+                mode.forget()
                 draw_mode()
+                draw_typed()
             in_force = context.batch_in_force(cfg)
             ready = in_force is not None and in_force.ready
+            has_list = in_force is not None and in_force.has_list
             # Disabled here; the grid turns it on once a product is ticked — see ``draw_choose``.
             onward.disable()
             draw_choose()
+            unlock()
             report_changed()
 
         def mapping_changed() -> None:
@@ -224,6 +264,11 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
             if not ready:
                 quality.clear()
 
+        def switch_to_qr() -> None:
+            """The links pointer's button: step 4 to QR codes only, the ticks as they are."""
+            qr_picked()
+            ui.run_javascript(_SCROLL_TO_STEP_4)
+
         def reported(built: IssueReport) -> None:
             quality.clear()
             with quality:
@@ -232,9 +277,23 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         def draw_choose() -> None:
             selection.clear()
             commit.clear()
+            qr_pick.clear()
             coverage.clear()
+            # Counted again by whichever grid is drawn below — none, when there is no batch.
+            ticked[0] = 0
             with selection:
-                if ready:
+                if has_list and mode.qr:
+                    quality.clear()
+                    with coverage:
+                        theme.band(
+                            "QR codes only is not a run, so there is nothing to count here and no "
+                            "issue report: nothing is published. Step 5 says which ticked "
+                            "barcodes make a QR code. It needs only the product list — not the "
+                            "export, not the video sign-off sheet.",
+                            "quiet",
+                        )
+                    _choose_qr(cfg, cid, caption, qr_ticks, qr_pick, chosen=count_ticked)
+                elif ready:
                     # Next only once something is ticked: nothing ticked is nothing to save, and a
                     # button that is pressable and then refuses is a button that seems broken.
                     _choose(
@@ -248,6 +307,15 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
                         chosen=count_ticked,
                         recheck=draw_choose,
                         reported=reported,
+                        switch_to_qr=switch_to_qr,
+                    )
+                elif mode.qr:
+                    caption.text = batch_grid.qr_line(0, 0)
+                    theme.band(
+                        "Upload the product selection list (step 1) to tick products here — the "
+                        "export and the video sign-off sheet are not needed for QR codes. Or "
+                        "type the barcodes in the box below.",
+                        "quiet",
                     )
                 else:
                     caption.text = ""
@@ -264,11 +332,29 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         def unlock() -> None:
             # Next only once something is ticked *and* the batch says what it publishes: nothing
             # ticked is nothing to save, and a batch with no mode is a run nobody has described.
-            onward.set_enabled(ticked[0] > 0 and mode.value is not None)
+            # QR codes only also takes typed barcodes, so it is on unless its job is running.
+            shows_qr[0] = mode.qr
+            _relabel(onward, qr=mode.qr)
+            if mode.qr:
+                onward.set_enabled(not in_flight[0])
+            else:
+                onward.set_enabled(not in_flight[0] and ticked[0] > 0 and mode.value is not None)
 
         def mode_picked(value: Mode) -> None:
-            mode.value = value
+            mode.pick(value)
+            redraw_for_mode()
+
+        def qr_picked() -> None:
+            if not mode.qr:
+                # The run's ticks, as they stand — copied, so what is unticked here stays here.
+                qr_ticks.unticked = set(ticks.unticked)
+                qr_ticks.seeded = ticks.seeded
+            mode.pick_qr()
+            redraw_for_mode()
+
+        def redraw_for_mode() -> None:
             draw_mode()
+            draw_typed()
             # Ticks survive; what each product needs depends on the mode, so step 5 redraws.
             draw_choose()
             unlock()
@@ -278,7 +364,17 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
             if cfg.process_list is None:
                 return  # no selection to save it with — Publish asks, as it always did
             with publishes:
-                _mode_section(mode.value, mode_picked)
+                _mode_section(mode.value, mode.qr, mode_picked, qr_picked)
+
+        def draw_typed() -> None:
+            """The folded box for barcodes not on the list — QR codes only, redrawn only when the
+            mode changes, so what was typed survives a tick or a video sign-off."""
+            typed.clear()
+            qr_area.clear()
+            qr_result.clear()
+            if mode.qr:
+                with qr_area:
+                    typed.append(qr_panel.extra_box())
 
         signoff_area: list[ui.column] = []
         list_area: list[ui.column] = []
@@ -296,14 +392,40 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
         coverage = ui.element("section").classes("section").props("id=coverage")
         selection = ui.column().classes("w-full gap-0")
         quality = ui.column().classes("w-full gap-0")
+        qr_area = ui.column().classes("w-full gap-0 mt-4").props("id=qr")
 
-        def save_and_go() -> None:
+        async def make_qr_codes() -> None:
+            # Not a save and not a step on: the selection file is the next run's batch, and a QR
+            # job must leave it as it was. Hence no ``commit`` here and no ``progress``.
+            picked = qr_pick.get("qr")
+            barcodes = qr_panel.combined(picked() if picked else [], typed[0]() if typed else [])
+            in_flight[0] = True
+            onward.disable()
+            try:
+                # A switch back to a run while it ran clears the result area: drop the result
+                # rather than draw it under Next.
+                await qr_panel.make(cid, barcodes, qr_result, wanted=lambda: shows_qr[0])
+            finally:
+                in_flight[0] = False
+                unlock()
+
+        async def save_and_go() -> None:
             # One intention, one button. On a screen with unsaved work, "go on" and "commit what
             # I chose" are the same act, and two buttons is how the second gets missed.
+            if in_flight[0]:
+                return
+            if shows_qr[0]:
+                await make_qr_codes()
+                return
             if cfg.process_list is not None and mode.value is None:
                 theme.notify_warning("Choose what this batch publishes first — step 4.")
                 return
             save = commit.get("save")
+            if cfg.process_list is not None and save is None:
+                # No grid to save from — the batch is not ready, or this tab's step 5 was redrawn
+                # for QR codes only. Going on would carry a selection nobody saved.
+                theme.notify_warning("Nothing to save yet — choose the products in step 5.")
+                return
             if save is not None and not save():
                 return  # refused, and it said why — stay put rather than carry the refusal away
             # Straight on. There was a four-second beat here so the one-word "Saved" could be
@@ -315,6 +437,8 @@ def render() -> None:  # noqa: PLR0915 — the wiring: four redraws share one se
             ui.navigate.to(opened or "/content")
 
         onward, caption = theme.onward("Next", save_and_go)
+        qr_result = ui.column().classes("w-full gap-2 mt-3")
+        draw_typed()
         batch_changed("")
 
 
@@ -333,11 +457,14 @@ def _choose(  # noqa: PLR0913 — the client, the save, its caption, the ticks, 
     chosen: Callable[[int], None],
     recheck: Callable[[], None],
     reported: Callable[[IssueReport], None],
+    switch_to_qr: Callable[[], None],
 ) -> None:
     """Read the list and the export, decide eligibility once, and build step 5 under it.
 
     ``chosen`` hears how many ticked products can run, every time that changes. ``recheck``
     rebuilds this step — called once the link checks of a links-only batch come back.
+    ``switch_to_qr`` turns step 4 to QR codes only, for a links batch's ticked products with no
+    page online.
     """
     assert cfg.process_list is not None  # a batch is only ready with a list
     try:
@@ -415,6 +542,50 @@ def _choose(  # noqa: PLR0913 — the client, the save, its caption, the ticks, 
             target=batch.path,
             links_only=links_only,
             report=report,
+            switch_to_qr=switch_to_qr,
+        )
+
+
+def _choose_qr(  # noqa: PLR0913 — the client, its caption, the ticks, and where the picks go
+    cfg: ClientConfig,
+    cid: str,
+    caption: ui.label,
+    ticks: batch_grid.Ticks,
+    pick: dict[str, Callable[[], list[str]]],
+    *,
+    chosen: Callable[[int], None],
+) -> None:
+    """Step 5 for QR codes only: the list, ticks kept, and which ticked barcodes make a QR code.
+
+    Takes no ``commit``: nothing here can save the selection (:func:`ui.batch_grid.choose_qr`).
+    """
+    assert cfg.process_list is not None  # a batch is only ready with a list
+    try:
+        batch = process_list_edit.read_sheet(cfg.process_list)
+        sheet = _uploaded(cfg.process_list, batch)
+    except ProcessListError as exc:
+        theme.band(str(exc), "danger")
+        return
+    with theme.section(
+        "Choose the products",
+        step=5,
+        anchor="choose",
+        explain=(
+            "Every product on your list, with whether its barcode makes a QR code — a QR code "
+            "needs the barcode and nothing else, so a product that is not in the export, or has "
+            "no page, still gets one. Tick the ones you want; Make QR codes makes them on this "
+            "computer. Nothing is saved: your saved selection, and the next run's batch, stay as "
+            "they were."
+        ),
+    ):
+        batch_grid.choose_qr(
+            sheet,
+            context.load_products(cid),
+            caption=caption,
+            ticks=ticks,
+            counted=chosen,
+            saved=_ticked_last_time(batch),
+            pick=pick,
         )
 
 
@@ -455,17 +626,45 @@ def _check_links(cfg: ClientConfig, targets: dict[str, str], done: Callable[[], 
     ui.timer(0, check, once=True)
 
 
-#: The order step 4 offers them in (operator, 2026-10-09): both, links, pages.
+#: The order step 4 offers them in (operator, 2026-10-09): both, links, pages. QR codes only comes
+#: after them, apart — it is not a run type (operator, 2026-12-11).
 _MODE_ORDER: Final = (Mode.BOTH, Mode.LINKS, Mode.PAGES)
 
+#: The QR toggle's one value. Not a :class:`Mode` and never saved — see :class:`_Mode`.
+_QR_CHOICE: Final = "qr"
 
-def _mode_section(current: Mode | None, picked: Callable[[Mode], None]) -> None:
-    """Step 4: what this batch publishes — pages, GS1 links, or both.
+#: Back up to step 4, for the links pointer's switch — its band is where the change shows.
+_SCROLL_TO_STEP_4: Final = (
+    "document.getElementById('publishes')?.scrollIntoView({behavior: 'smooth', block: 'start'})"
+)
+
+
+def _relabel(button: ui.button, *, qr: bool) -> None:
+    """Next, or Make QR codes: the same place, because ticking and pressing it is the same act —
+    but QR codes only goes nowhere, so it loses the forward arrow."""
+    if qr:
+        button.text = "Make QR codes"
+        button.props("icon-right=qr_code_2")
+    else:
+        button.text = "Next"
+        button.props("icon-right=arrow_forward")
+
+
+def _mode_section(
+    current: Mode | None,
+    qr: bool,
+    picked: Callable[[Mode], None],
+    picked_qr: Callable[[], None],
+) -> None:
+    """Step 4: what this batch publishes — pages, GS1 links, or both; or QR codes only, apart.
 
     Asked here, before anything is counted, because it decides what a product needs: a links-only
     batch writes no page, so it needs no copy and no video, and skips the Content step. Saved with
     the selection by Next; the Publish screen shows it again and asks for a confirmation before
     anything runs — a choice remembered is not a run approved.
+
+    QR codes only is drawn after a gap, in its own control, because it is not a fourth run type:
+    nothing is published, so it is not saved and no later screen sees it (:class:`_Mode`).
     """
     with theme.section(
         "What this batch publishes",
@@ -475,21 +674,32 @@ def _mode_section(current: Mode | None, picked: Callable[[Mode], None]) -> None:
             "Both: the product pages, then the GS1 links pointing at them. Links: the GS1 Digital "
             "Link record and QR code for each product, pointing at its page — permanent. Pages: "
             "the product pages on the website, reversible. Saved with your selection when you "
-            "press Next; the Publish screen asks you to confirm it before anything runs."
+            "press Next; the Publish screen asks you to confirm it before anything runs. QR codes "
+            "only, set apart because it is not a run: QR files for the ticked barcodes, on this "
+            "computer — nothing is published and nothing is saved."
         ),
     ):
-        ui.toggle(
-            {mode.value: f"{mode.value} — {mode.summary}" for mode in _MODE_ORDER},
-            value=current.value if current is not None else None,
-            on_change=lambda event: picked(Mode(event.value)) if event.value else None,
-        ).props("no-caps").classes("mb-3")
-        if current is None:
+        with ui.row().classes("items-center gap-4 mb-3"):
+            ui.toggle(
+                {mode.value: f"{mode.value} — {mode.summary}" for mode in _MODE_ORDER},
+                value=current.value if current is not None and not qr else None,
+                on_change=lambda event: picked(Mode(event.value)) if event.value else None,
+            ).props("no-caps")
+            ui.label("Or, with no run:").classes("note")
+            ui.toggle(
+                {_QR_CHOICE: qr_panel.LABEL},
+                value=_QR_CHOICE if qr else None,
+                on_change=lambda event: picked_qr() if event.value else None,
+            ).props("no-caps")
+        if qr:
+            theme.band(qr_panel.NOTE)
+        elif current is None:
             theme.band("Choose one — Next waits for it.", "warn")
         elif current.is_permanent:
             theme.band(PERMANENCE_WARNING, "danger")
         else:
             theme.band(REVERSIBLE_NOTE)
-        if current is Mode.LINKS:
+        if current is Mode.LINKS and not qr:
             ui.label(
                 "A links-only batch writes no page, so the Content step is passed over."
             ).classes("note")

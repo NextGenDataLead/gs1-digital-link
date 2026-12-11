@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+### Added
+- **QR codes without a page or a GS1 link.** The QR on a pack is read at the till as the barcode,
+  so a product needs it before it has a page on the website. Until now the tool only made a QR
+  code at the end of a links run, which needs a page. Step 4 of the Data screen now has a fourth
+  choice, set apart from the three runs: **QR codes only — no run, nothing published**. Tick the
+  products in step 5 (and type any barcode not on the list in a folded box), then press **Make QR
+  codes**, where Next usually is. It needs only the product list — not the GS1 export, not the
+  video sign-off sheet — and makes the codes from the barcodes alone, also for products not in
+  the export; `python -m scripts.render_qr` does the same in a terminal. It writes files
+  and nothing else: it is not a run type, is never saved with the selection, saves no selection,
+  and asks for no confirmation. A phone that scans such a code gets GS1's *Not Found* until the
+  product's GS1 link exists; then the same printed code leads to the page, with no reprint. The
+  files are the same as a links run's, in the same folder. A barcode with a wrong last digit is
+  refused by name, and the rest are still made.
+- **A links batch points its products with no page online at QR codes only.** On the Data screen,
+  in links mode, the ticked products with nothing online to link to (no *Link naar site* and no
+  page of ours, or an address on the site that does not load) get a line under the link problems
+  and a **Switch to QR codes only** button, which changes step 4 and keeps the ticks. The links
+  run itself is unchanged and still leaves those products out.
+
+### Changed
+- **A links run names its QR files by the 14-digit barcode**, as the QR-only command does and as
+  the report of everything live already assumed. For an export that carries 14-digit barcodes,
+  as Noviplast's does, nothing changes. An export with 13-digit barcodes used to get
+  `8713195002927.svg` and now gets `08713195002927.svg`: the same code under one name.
+
 ## [0.7.1] - 2026-11-24
 
 ### Fixed

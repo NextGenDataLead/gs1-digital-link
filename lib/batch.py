@@ -94,9 +94,15 @@ class Batch:
     mode: Mode | None = None
 
     @property
+    def has_list(self) -> bool:
+        """The selection is on disk and read — all QR codes only needs: a QR code is made from the
+        barcode alone, so it waits on neither the export nor the video sign-off sheet."""
+        return self.selection.exists and self.selection.rows is not None
+
+    @property
     def ready(self) -> bool:
         """Both files are on disk and read, so a selection can be shown and edited."""
-        return self.export.exists and self.selection.exists and self.selection.rows is not None
+        return self.export.exists and self.has_list
 
     @property
     def stale(self) -> bool:

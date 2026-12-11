@@ -116,3 +116,91 @@ def test_step_4_offers_both_then_links_then_pages() -> None:
 
     assert data._MODE_ORDER == (Mode.BOTH, Mode.LINKS, Mode.PAGES)
     assert set(data._MODE_ORDER) == set(Mode), "every run type is offered"
+
+
+def test_qr_codes_only_is_offered_apart_and_is_not_a_run_type() -> None:
+    """Operator, 2026-12-11: a fourth choice in step 4, after the three and apart from them."""
+    from lib.gates import Mode  # noqa: PLC0415
+    from ui.pages import data  # noqa: PLC0415
+
+    assert data._QR_CHOICE not in {mode.value for mode in Mode}
+
+
+def test_qr_codes_only_builds_step_5_with_no_save_and_make_qr_codes_in_place_of_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guard on the save: in QR codes only, step 5 is ``choose_qr``, which takes no
+    ``commit`` — so Make QR codes has no save to call, and the next run's batch is untouched."""
+    import inspect  # noqa: PLC0415
+
+    import ui.app  # noqa: F401, PLC0415 — importing registers the routes
+    from lib.gates import Mode  # noqa: PLC0415
+    from ui import batch_grid  # noqa: PLC0415
+    from ui.pages import data  # noqa: PLC0415
+
+    cfg = _demo_client(tmp_path)
+    monkeypatch.setattr(context, "client_id", lambda: "democlient")
+    monkeypatch.setattr(context, "client_config", lambda _cid: cfg)
+    monkeypatch.setitem(
+        data._MODES, "democlient", data._Mode(value=Mode.LINKS, seeded=True, qr=True)
+    )
+    calls: list[str] = []
+    given: list[object] = []
+    real_qr = batch_grid.choose_qr
+
+    def run_choose(*_args: object, **_kwargs: object) -> None:
+        calls.append("choose")
+
+    def qr_choose(*args: object, **kwargs: object) -> None:
+        calls.append("choose_qr")
+        given.append(kwargs["ticks"])
+        real_qr(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(batch_grid, "choose", run_choose)
+    monkeypatch.setattr(batch_grid, "choose_qr", qr_choose)
+    prepare_simulation()
+
+    response = asyncio.run(_get("/data"))
+
+    assert response.status_code == 200
+    assert calls == ["choose_qr"]
+    # Its own ticks: unticking for a QR job must not reach the run's, and so the next batch.
+    assert given == [data._QR_TICKS["democlient"]]
+    assert given[0] is not data._TICKS["democlient"]
+    assert "commit" not in inspect.signature(real_qr).parameters
+    html = response.text
+    assert "Make QR codes" in html
+    assert "Barcodes not on the list" in html
+    # Held beside the run type, never in it: the links choice is still what the batch says.
+    assert data._MODES["democlient"].value is Mode.LINKS
+
+
+def test_qr_codes_only_needs_the_list_alone_no_export_and_no_signoff_sheet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No export on disk and no sign-off sheet: a run's step 5 waits, QR codes only's does not."""
+    import ui.app  # noqa: F401, PLC0415 — importing registers the routes
+    from ui import batch_grid  # noqa: PLC0415
+    from ui.pages import data  # noqa: PLC0415
+
+    cfg = _demo_client(tmp_path)
+    (tmp_path / "process" / "uploads" / "GS1 export" / "export.xlsx").unlink()
+    monkeypatch.setattr(context, "client_id", lambda: "democlient")
+    monkeypatch.setattr(context, "client_config", lambda _cid: cfg)
+    monkeypatch.setattr(context, "load_products", lambda _cid: [])
+    monkeypatch.setitem(data._MODES, "democlient", data._Mode(seeded=True, qr=True))
+    calls: list[str] = []
+    real_qr = batch_grid.choose_qr
+
+    def qr_choose(*args: object, **kwargs: object) -> None:
+        calls.append("choose_qr")
+        real_qr(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(batch_grid, "choose_qr", qr_choose)
+    prepare_simulation()
+
+    response = asyncio.run(_get("/data"))
+
+    assert response.status_code == 200
+    assert calls == ["choose_qr"]
+    assert "Make QR codes" in response.text

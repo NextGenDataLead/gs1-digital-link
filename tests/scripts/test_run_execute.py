@@ -2889,3 +2889,17 @@ def test_a_run_stopped_part_way_keeps_the_ledger_for_the_products_it_finished(
         run_execute.main(["acme", "--plan", str(path)])
 
     assert set(load_state("acme").entries) == {GTIN_A}
+
+
+def test_a_links_run_names_the_qr_file_by_gtin14_as_the_qr_only_command_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An export can carry a 13-digit GTIN. The file is named by the 14-digit form either way, so
+    a product drawn by a links run and by ``scripts.render_qr`` has one file, and
+    ``lib.complete_scope._qr_gtins`` (which compares 14-digit barcodes) counts it."""
+    monkeypatch.chdir(tmp_path)
+    row = _row("2987653007359")
+
+    paths = run_execute._render_qr_for(_make_config(), row)
+
+    assert paths == [Path("output") / "acme" / "qr" / f"{GTIN_A}.svg"]

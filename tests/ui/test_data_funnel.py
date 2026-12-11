@@ -19,16 +19,24 @@ from lib.process_list import ProcessListSheet  # noqa: E402
 from ui.batch_grid import (  # noqa: E402
     _GTIN,
     _ROW,
+    _STATUS,
     CAN_RUN,
     CAN_RUN_NO_VIDEO,
     CHECKING_LINK,
     LINK_PROBLEM,
+    NO_BARCODE,
+    NOT_A_BARCODE,
     NOT_ELIGIBLE,
     NOT_IN_EXPORT,
+    QR_CODE,
     RUNNABLE,
     Funnel,
     batch_of,
     funnel,
+    no_page_barcodes,
+    qr_barcodes,
+    qr_line,
+    qr_status,
     row_status,
     runnable_keys,
     save_line,
@@ -159,6 +167,88 @@ def test_a_link_still_being_checked_reads_as_checking_not_broken() -> None:
     assert row_status(_A, {_A, _B}, verdict) == (CHECKING_LINK, CHECKING)
     assert row_status(_B, {_A, _B}, verdict)[0] == LINK_PROBLEM
     assert {CHECKING_LINK, LINK_PROBLEM}.isdisjoint(RUNNABLE)
+
+
+# --- products with no page online: offered for QR codes ---------------------------
+
+
+def test_the_qr_offer_names_ticked_products_with_no_page_once_in_list_order() -> None:
+    verdict = Eligibility(
+        bad_link={
+            _A: LinkIssue(None, "no page", no_page=True),
+            _B: LinkIssue("https://elsewhere/b", "not on the client's site", no_page=False),
+            _C: LinkIssue("https://x/c", CHECKING),
+            _D: LinkIssue("https://x/d", "the page does not exist (404)", no_page=True),
+        }
+    )
+    rows = _rows(_D, _A, _B, _C, _D, _E)
+
+    assert no_page_barcodes(rows, verdict) == [_D, _A]
+
+
+def test_the_qr_offer_leaves_out_what_is_not_ticked() -> None:
+    verdict = Eligibility(bad_link={_A: LinkIssue(None, "no page", no_page=True)})
+
+    assert no_page_barcodes(_rows(_B, None), verdict) == []
+
+
+# --- QR codes only: a barcode is all a QR code needs -------------------------------
+
+
+@pytest.mark.parametrize(
+    "gtin",
+    ["08713195002927", "00012345678905", "00000096385074", "00298765300095"],
+    ids=["ean-13", "upc-a", "ean-8", "restricted-029"],
+)
+def test_any_real_barcode_makes_a_qr_code_with_no_export_to_ask(gtin: str) -> None:
+    assert qr_status(gtin) == (QR_CODE, "")
+
+
+def test_a_blank_cell_or_a_wrong_barcode_cannot_and_says_why() -> None:
+    assert qr_status(None)[0] == NO_BARCODE
+    status, detail = qr_status("8713195002928")
+    assert status == NOT_A_BARCODE
+    assert detail == "8713195002928: the last digit should be 7 — most likely a typing error"
+    assert qr_status("n/a") == (NOT_A_BARCODE, "n/a: a barcode is digits only")
+
+
+def test_a_text_cell_is_checked_as_written_not_padded_to_fourteen() -> None:
+    """Padded first, a seven-digit typo is a valid-length GTIN-14 with a matching check digit."""
+    sheet = ProcessListSheet(Path("x.xlsx"), ["EAN"], [["1234565"], [None]], 0)
+
+    assert sheet.gtin14_at(0) == "00000001234565"
+    assert sheet.barcode_at(0) == "1234565"
+    assert qr_status(sheet.barcode_at(0))[0] == NOT_A_BARCODE
+    assert sheet.barcode_at(1) is None
+
+
+def test_a_number_cell_is_padded_because_excel_dropped_its_leading_zeros() -> None:
+    """A UPC-A stored as a number loses its zeros; refusing it would refuse a valid barcode."""
+    sheet = ProcessListSheet(Path("x.xlsx"), ["EAN"], [[12345678905], [8713195002927.0]], 0)
+
+    assert qr_status(sheet.barcode_at(0)) == (QR_CODE, "")
+    assert sheet.barcode_at(1) == "08713195002927"
+    assert qr_status(sheet.barcode_at(1)) == (QR_CODE, "")
+
+
+def test_make_qr_codes_takes_the_ticked_barcodes_that_can_once_in_list_order() -> None:
+    rows = [
+        {_ROW: 0, _GTIN: _B, _STATUS: QR_CODE},
+        {_ROW: 1, _GTIN: None, _STATUS: NO_BARCODE},
+        {_ROW: 2, _GTIN: _A, _STATUS: QR_CODE},
+        {_ROW: 3, _GTIN: _B, _STATUS: QR_CODE},
+        {_ROW: 4, _GTIN: "x", _STATUS: NOT_A_BARCODE},
+    ]
+
+    assert qr_barcodes(rows) == [_B, _A]
+
+
+def test_the_qr_caption_says_nothing_is_saved_every_time() -> None:
+    for line in (qr_line(0, 0), qr_line(3, 3), qr_line(3, 2)):
+        assert "Nothing is saved" in line
+    assert "typed in the box" in qr_line(0, 0)
+    assert qr_line(3, 3).startswith("Make QR codes makes 3 QR code(s)")
+    assert "1 cannot" in qr_line(3, 2)
 
 
 # --- what a restart ticks, and what Next writes ---------------------------------
