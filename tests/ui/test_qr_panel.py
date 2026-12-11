@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from scripts import render_qr
-from ui import qr_panel, runner
+pytest.importorskip("nicegui", reason="the ui extra is not installed here")
+
+from scripts import render_qr  # noqa: E402
+from ui import qr_panel, runner  # noqa: E402
 
 
 def test_a_column_pasted_from_excel_is_one_barcode_per_line() -> None:
