@@ -425,46 +425,67 @@ so it is in *Not eligible* with "two videos in nl — the client must keep one".
 funnel, the report); a sign-off sheet was applied (step 4 — rebuilt, with `Ticks` keeping the
 choices — and the report); a sign-off sheet only arrived (the report, since nothing was applied).
 
-**QR codes only (`ui/qr_panel.py`) sits under Next, outside the numbered steps, and is not a
-fourth run type.** Operator, 2026-12-11: the QR on a pack is read at the till as the barcode, so a
-product needs it before it has a page. The code holds `id.gs1.org/01/{gtin14}`, which depends on
-neither a page nor a GS1 link. Until a link exists a phone gets GS1's *Not Found*; once one is
-written, the same printed code leads to the page.
+**QR codes only is a fourth choice in step 4, apart from the three, and is not a fourth run
+type.** Operator, 2026-12-11: the QR on a pack is read at the till as the barcode, so a product
+needs it before it has a page. The code holds `id.gs1.org/01/{gtin14}`, which depends on neither a
+page nor a GS1 link. Until a link exists a phone gets GS1's *Not Found*; once one is written, the
+same printed code leads to the page.
 
 `run_execute` draws the QR only after a successful links write, and a links run refuses a product
 whose page does not serve, so until now a QR needed a page. The three run types write to the live
 site or to GS1 and go through the gates (`lib/gates.py`), Preflight, the dry run and the
 confirmation. Drawing a QR writes local files and nothing else: no credentials, no ledger, nothing
-permanent. Making it a mode would have put a harmless act through that machinery, grown the gate
-table and its two-way test by a case that guards nothing, and put a harmless choice beside the
-permanent ones in step 4. So step 4 only points at it.
+permanent. Making it a `Mode` would have put a harmless act through that machinery and grown the
+gate table and its two-way test by a case that guards nothing — so it is not one.
 
-The section runs `python -m scripts.render_qr --json --barcode …` through `ui/runner.py`, like every
+It was first built as a section under Next, outside the numbered steps, with its own box and a
+*Fill in every barcode on the product list* button. In the demo shell the operator found that it
+read as part of a run, and that its two ways to fill the box meant different things. Moved into
+step 4, it uses step 5's ticks like every other job, and an explicit choice stops anyone picking
+the permanent *links* (whose words say "and QR code") for a QR alone. Two guards keep it a screen
+choice:
+
+- **Never saved as the batch's run type.** `_Mode` in `ui/pages/data.py` holds it as `qr`,
+  *beside* `value: Mode | None`, and picking it leaves `value` as the saved batch had it. Publish,
+  gate 0 and `ui/progress.py` read the saved run type only; `lib/gates.py`, its gate index and
+  `ui/session.py` know nothing of it. Drawn after a gap in its own toggle, so it does not read as
+  one of the three.
+- **Saves nothing.** In QR codes only, step 5 is `batch_grid.choose_qr`, which takes no `commit`:
+  the button (*Make QR codes*, in Next's place, without the forward arrow) has no
+  `process_list_edit.save_sheet`, ticked snapshot, provenance record or `progress.advance` to
+  reach. The selection file is what the next run reads, and making QR codes must not change it.
+  `tests/ui/test_data_mode.py` and `tests/ui/test_data_screen_smoke.py` hold both.
+
+Coverage and the issue report are not drawn there: both count what a run would do, and nothing
+is published. Rows say *QR code*, *no barcode* or *not a barcode* (`batch_grid.qr_status`, using
+`lib/gtin.py`), and nothing else is asked — not the export, not a page. A folded *Barcodes not on
+the list* box adds typed barcodes to the ticked ones (`qr_panel.extra_box`, `qr_panel.combined`).
+
+The button runs `python -m scripts.render_qr --json --barcode …` through `ui/runner.py`, like every
 button. The logic is in `lib/qr_only.py`: the same folder and file names as a links run, and files
 byte-identical to that run's (`tests/lib/test_qr_only.py` checks it), so whichever path drew a
 product's code, there is one file for it. `lib/gtin.py` refuses a wrong check digit before anything
 is drawn, since a mistyped barcode makes a code that scans perfectly and rings up the wrong product.
 It does **not** check whose barcode it is: GS1 answers that, from its licence records, when a link
-is written, and a guess from the prefix would sometimes be wrong. For a QR alone it never comes up. *Fill in every barcode on the
-product list* reads the list as uploaded, not the saved selection, because the selection holds only
-products ticked for a run.
+is written, and a guess from the prefix would sometimes be wrong. For a QR alone it never comes up.
+The command's `--from-list` stays, for a terminal.
 
-**A links batch offers its products with no page online for QR codes, and the links run does
+**A links batch points its products with no page online at QR codes only, and the links run does
 not make them itself.** Operator, 2026-12-11. Step 5, in links mode, puts a line under the link
-problems for the ticked products that have nothing online to point at, with a button that fills
-the QR box with exactly those barcodes and scrolls to it (`qr_panel.offer`, the `Fill` handle
-returned by `qr_panel.section`, and `batch_grid.no_page_barcodes`). Which products count is
-`LinkIssue.no_page` in `lib/eligibility.py`: no target at all, or an address on the client's host
-that was checked and does not load, whoever made the page. An address on another host and a
-link still being checked are left out: the first is an address to fix, the second is not known
-yet. Ticked only, so it follows the ticks like the *Link doesn't work* table.
+problems for the ticked products that have nothing online to point at, with a *Switch to QR codes
+only* button that changes step 4 and keeps the ticks (`qr_panel.offer`,
+`batch_grid.no_page_barcodes`). Which products count is `LinkIssue.no_page` in
+`lib/eligibility.py`: no target at all, or an address on the client's host that was checked and
+does not load, whoever made the page. An address on another host and a link still being checked
+are left out: the first is an address to fix, the second is not known yet. Ticked only, so it
+follows the ticks like the *Link doesn't work* table.
 
 The links run was not taught to do this itself, for three reasons. A QR from a links run means
 "leads to the page", and mixing in codes that lead to *Not Found* blurs that, with nothing to
 remind anyone to make the link later. The links run is the gated, permanent path, and a branch in
 it touches the plan, the run, the result sheet and the gates to save one click. And its refusal to
-point a GS1 record at a page that does not serve must stay as it is. The button only fills a box:
-*Make QR codes* stays the operator's own press.
+point a GS1 record at a page that does not serve must stay as it is. The button only switches the
+choice: *Make QR codes* stays the operator's own press.
 
 
 ### The videos, on the Data screen

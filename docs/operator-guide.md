@@ -195,9 +195,9 @@ hand.
 
 ### QR codes only — no run needed
 
-**QR codes**, at the very bottom of the Data screen under Next, makes QR codes for barcodes
-without a page, a GS1 link or a run. Use it when a product needs its QR code on the packaging
-before it has a page on the website.
+Step 4 has a fourth choice, set apart from the other three: **QR codes only — no run, nothing
+published**. It makes QR codes for the ticked products without a page, a GS1 link or a run. Use it
+when a product needs its QR code on the packaging before it has a page on the website.
 
 - **At the till**, the code is read as the barcode, from the day it is printed. The shop's
   scanner has to read QR codes, so keep the normal barcode on the pack as well.
@@ -205,10 +205,18 @@ before it has a page on the website.
   then the phone shows GS1's *Not Found*. When a later links run makes the link, **the same printed
   code** starts leading to the page. Nothing needs reprinting.
 
-Type or paste the barcodes into the box, one per line (a column copied from Excel works), or press
-**Fill in every barcode on the product list**. Then press **Make QR codes**. The screen says how
-many it made and in which folder; **Open the QR folder** opens it. They are the same files, in the
-same folder, as the QR codes a links run makes.
+Choose **QR codes only** in step 4 and tick the products in step 5 as usual. Every row with a real
+barcode can get a code, also a product that is not in the GS1 export or has no page; a row whose
+barcode is blank or wrong is listed under *Cannot get a QR code*. For a barcode that is not on your
+product list, open **Barcodes not on the list** above the button and type or paste it there (a
+column copied from Excel works). Then press **Make QR codes**, where Next usually is. The screen
+says how many it made and in which folder; **Open the QR folder** opens it. They are the same
+files, in the same folder, as the QR codes a links run makes.
+
+**Nothing is saved.** Your saved selection, and the run type it was saved with, stay as they
+were: making QR codes does not change what the next run works on, and Coverage and the issue
+report are not shown, because nothing is published. To go on with a run, choose both, links or
+pages again.
 
 A barcode with a typing error is refused by name — *"the last digit should be 7"* — and the
 others are still made. Correct it and press the button again: making a code twice changes nothing.
@@ -216,10 +224,9 @@ others are still made. Correct it and press the button again: making a code twic
 **In a links batch**, a ticked product with no page online cannot get its GS1 link yet, so the
 run leaves it out. That covers a product with no *Link naar site* and no page published by this
 tool, and one whose page address does not load. Under the problems in step 5 the screen says how
-many there are and offers **Put these … in the QR codes box**. That fills the box with exactly
-those barcodes, replacing what was in it, and takes you there. Nothing is made until you press
-**Make QR codes**. A product whose address is on another website is not offered: correct the
-address instead.
+many there are and offers **Switch to QR codes only**. That changes step 4 and keeps your ticks;
+press **Make QR codes** to make them. A product whose address is on another website is not
+pointed there: correct the address instead.
 
 Nothing is written to the website or to GS1, so there is no confirmation to give. A barcode that is
 not the client's own still gets a code, but only that brand owner can decide where a phone goes.

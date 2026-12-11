@@ -1,4 +1,4 @@
-"""Tests for ui/qr_panel.py and its command — the Data screen's QR-only section.
+"""Tests for ui/qr_panel.py and its command — the Data screen's QR codes only choice.
 
 The section runs ``scripts.render_qr`` through the runner like every other button. What is worth
 pinning: what the box accepts as separate barcodes, and that the command it builds is the
@@ -66,12 +66,26 @@ def test_a_pasted_token_that_looks_like_an_option_stays_a_barcode(pasted: str) -
     assert args.from_list is False
 
 
-def test_the_offer_names_how_many_and_says_the_till_works_now() -> None:
+def test_the_links_pointer_names_how_many_and_says_the_ticks_are_kept() -> None:
     one = qr_panel.offer_text(1)
     three = qr_panel.offer_text(3)
 
     assert one.startswith("1 ticked product has no page online yet")
     assert three.startswith("3 ticked products have no page online yet")
+    assert "QR codes only" in three
+    assert "All your ticks are kept" in three
+    assert "untick" in three
     assert "till" in three
-    assert qr_panel.offer_label(1) == "Put it in the QR codes box"
-    assert qr_panel.offer_label(3) == "Put these 3 in the QR codes box"
+    assert qr_panel.offer_label() == "Switch to QR codes only"
+
+
+def test_ticked_then_typed_each_once_in_that_order() -> None:
+    assert qr_panel.combined(["A", "B"], ["C", "A", "C"]) == ["A", "B", "C"]
+    assert qr_panel.combined([], []) == []
+
+
+def test_step_4_says_nothing_is_published_and_the_till_reads_it_now() -> None:
+    assert "no run" in qr_panel.LABEL
+    assert "nothing published" in qr_panel.LABEL
+    assert qr_panel.NOTE.startswith("No run and nothing published")
+    assert "till" in qr_panel.NOTE

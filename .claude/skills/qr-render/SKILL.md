@@ -66,7 +66,8 @@ python -m scripts.render_qr [CLIENT_ID] --from-list      # every barcode on the 
 It writes `output/{client}/qr/{gtin14}.{ext}` and nothing else — no WordPress, no GS1, no ledger —
 and refuses a barcode with a wrong check digit by name (exit 1) while making the rest. The files are
 byte-identical to the ones a links run makes. It is not a publish mode and needs no gate. In the
-operator shell it is the **QR codes** section at the bottom of the Data screen.
+operator shell it is **QR codes only**, the fourth choice in step 4 of the Data screen, set apart
+from the three runs: tick the products, press **Make QR codes**. It saves no selection.
 
 Say what a scan will do before handing the files over: the till works now, a phone only after the
 link exists. For a barcode that is not the client's own, the code can still be drawn, but only that

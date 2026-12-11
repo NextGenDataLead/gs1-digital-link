@@ -104,6 +104,17 @@ class ProcessListSheet:
             return None
         return _coerce_gtin(row[self.gtin_index])
 
+    def barcode_at(self, index: int) -> str | None:
+        """The barcode cell at this position as written — **not** padded — or ``None`` if blank.
+
+        For checking the barcode itself (:func:`lib.gtin.to_gtin14`): padding first would make a
+        seven-digit typo a valid-length GTIN-14 and report a check digit for a number nobody typed.
+        """
+        row = self.rows[index]
+        if not 0 <= self.gtin_index < len(row):
+            return None
+        return barcode_text(row[self.gtin_index])
+
     def listed_gtins(self) -> frozenset[str]:
         """Every GTIN in the sheet, normalised to 14 digits. Duplicates collapse."""
         return frozenset(
@@ -144,24 +155,28 @@ def _is_filled(value: object) -> bool:
     return value is not None and str(value).strip() != ""
 
 
-def _coerce_gtin(value: object) -> str | None:
-    """Coerce a barcode cell to a GTIN-14 digit string, or ``None`` when blank.
-
-    A 13-digit barcode is zero-padded to 14 digits so it joins to a
-    :attr:`lib.records.ProductRecord.gtin14`; whole-number floats (``…905.0``) and ints
-    are rendered without a decimal point first.
-    """
+def barcode_text(value: object) -> str | None:
+    """A barcode cell as text, or ``None`` when blank: whole-number floats (``…905.0``) and ints
+    without a decimal point, text stripped. Not padded and not validated."""
     if not _is_filled(value):
         return None
     if isinstance(value, bool):  # bool is an int subclass; never a GTIN
         return None
     if isinstance(value, float) and value.is_integer():
-        digits = str(int(value))
-    elif isinstance(value, int):
-        digits = str(value)
-    else:
-        digits = str(value).strip()
-    return digits.zfill(_GTIN14_WIDTH)
+        return str(int(value))
+    if isinstance(value, int):
+        return str(value)
+    return str(value).strip()
+
+
+def _coerce_gtin(value: object) -> str | None:
+    """Coerce a barcode cell to a GTIN-14 digit string, or ``None`` when blank.
+
+    A 13-digit barcode is zero-padded to 14 digits so it joins to a
+    :attr:`lib.records.ProductRecord.gtin14`; see :func:`barcode_text` for the rest.
+    """
+    digits = barcode_text(value)
+    return None if digits is None else digits.zfill(_GTIN14_WIDTH)
 
 
 def read_process_list(config: ProcessListConfig) -> ProcessListSheet:

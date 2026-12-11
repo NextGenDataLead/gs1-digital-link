@@ -8,7 +8,9 @@ would do with it — and a tick box. Under it, one folded table per problem, hol
 * **not in the GS1 export** — on the list, nothing behind it;
 * for a batch that writes pages: **not eligible** (missing data, or two videos for one language,
   from :mod:`lib.eligibility`) and **missing video(s)** (they run, without a video somewhere);
-* for a links-only batch: **link doesn't work** — no page to point at, or one that does not load.
+* for a links-only batch: **link doesn't work** — no page to point at, or one that does not load;
+* for *QR codes only* (step 4's fourth choice, which is not a run): **cannot get a QR code** — no
+  barcode, or one that is not a barcode. Nothing else matters to a QR code, not even the export.
 
 Coverage counts the same ticked products. A 117-row list with four ticked is a batch of four, and
 the other 113's problems are not this batch's.
@@ -41,6 +43,7 @@ from lib import ticked_snapshot
 from lib.complete_report import listed_rows, shared_barcodes
 from lib.eligibility import CHECKING, Eligibility
 from lib.errors import ProcessListError
+from lib.gtin import InvalidBarcode, to_gtin14
 from lib.issue_report import Issue, selection_issues
 from lib.process_list import ProcessListSheet
 from lib.records import ProductRecord
@@ -73,6 +76,11 @@ CHECKING_LINK: Final = "checking link"
 
 #: The statuses Next saves.
 RUNNABLE: Final = frozenset({CAN_RUN, CAN_RUN_NO_VIDEO})
+
+#: QR codes only: the row's barcode makes a QR code, or why it cannot.
+QR_CODE: Final = "QR code"
+NO_BARCODE: Final = "no barcode"
+NOT_A_BARCODE: Final = "not a barcode"
 
 #: Height of the eligible table. Long enough to work in, short enough that Next stays on screen.
 _TABLE_HEIGHT: Final = "55vh"
@@ -248,6 +256,51 @@ def row_status(gtin: str | None, exported: set[str], verdict: Eligibility) -> tu
     return CAN_RUN, ""
 
 
+def qr_status(cell: str | None) -> tuple[str, str]:
+    """A row's ``(status, detail)`` for QR codes only, from its barcode cell **as written**. Pure.
+
+    A QR code needs the barcode and nothing else — not the export, not a page — so the only thing
+    that stops one is a barcode that is not a barcode. The cell is checked unpadded
+    (:meth:`lib.process_list.ProcessListSheet.barcode_at`): padded first, a seven-digit typo would
+    pass the length check. The detail is :func:`lib.gtin.to_gtin14`'s sentence, the one the
+    command would refuse it with.
+    """
+    if cell is None:
+        return NO_BARCODE, "the barcode cell is blank"
+    try:
+        to_gtin14(cell)
+    except InvalidBarcode as exc:
+        return NOT_A_BARCODE, str(exc)
+    return QR_CODE, ""
+
+
+def qr_barcodes(ticked: list[dict[str, Any]]) -> list[str]:
+    """The ticked barcodes that make a QR code, once each, in list order. Pure."""
+    seen: dict[str, None] = {}
+    for row in ticked:
+        if row[_STATUS] == QR_CODE:
+            seen.setdefault(row[_GTIN])
+    return list(seen)
+
+
+def qr_line(ticked: int, makeable: int) -> str:
+    """What Make QR codes will do, said before it is pressed. Pure.
+
+    Says, every time, that nothing is saved: the button sits where Next does, and Next saves.
+    """
+    if not ticked:
+        return (
+            "No product ticked: Make QR codes makes only the barcodes typed in the box above. "
+            "Nothing is saved, published or written to GS1."
+        )
+    left_out = ticked - makeable
+    out = f" — {left_out} cannot, see below" if left_out else ""
+    return (
+        f"Make QR codes makes {makeable} QR code(s) on this computer{out}. Nothing is saved, "
+        "published or written to GS1."
+    )
+
+
 def no_page_barcodes(ticked: list[dict[str, Any]], verdict: Eligibility) -> list[str]:
     """The ticked products with no page online, once each, in list order — what step 5 offers
     for QR codes in a links batch (:attr:`lib.eligibility.LinkIssue.no_page`). Pure."""
@@ -274,7 +327,7 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
     target: Path,
     links_only: bool = False,
     report: Callable[[list[Issue], list[tuple[str, str]]], None] | None = None,
-    offer_qr: qr_panel.Fill | None = None,
+    switch_to_qr: Callable[[], None] | None = None,
 ) -> None:
     """Step 5: every row of the list, ticked or not, and under it what the ticked ones still need.
 
@@ -284,7 +337,8 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         verdict: :func:`lib.eligibility.eligibility_for` over the products the list names.
         record: Called with where the save was kept and what it holds, so the page can note which
             export the selection was chosen against.
-        commit: Receives ``"save"``, which :func:`ui.theme.onward`'s Next calls.
+        commit: Receives ``"save"``, which :func:`ui.theme.onward`'s Next calls. QR codes only is
+            :func:`choose_qr`, which has no ``commit`` at all.
         caption: The line above Next, kept current with :func:`save_line`.
         ticks: The rows unticked so far — read to build, written on every change.
         counted: Called with the funnel whenever a tick changes.
@@ -293,8 +347,8 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         links_only: The batch publishes GS1 links only — its problems are links, not data.
         report: Called with the ticked products' issues and the ticked ``(barcode, name)``
             whenever the ticks change — the client's issue report follows the selection.
-        offer_qr: Fills the screen's QR codes box. Given, a links batch offers its ticked products
-            with no page online for QR codes, under the link problems. It never runs anything.
+        switch_to_qr: Switches step 4 to QR codes only. Given, a links batch points its ticked
+            products with no page online at it, under the link problems. It never runs anything.
     """
     exported = {product.gtin14 for product in products}
     columns = [
@@ -344,8 +398,8 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         with issues:
             _issue_tables(columns, ticked, links_only=links_only)
             barcodes = no_page_barcodes(ticked, verdict) if links_only else []
-            if offer_qr is not None and barcodes:
-                qr_panel.offer(barcodes, offer_qr)
+            if switch_to_qr is not None and barcodes:
+                qr_panel.offer(barcodes, switch_to_qr)
             chosen = {row[_GTIN] for row in ticked}
             for gtin, kind, sentence in shared_barcode_notes(sheet, names):
                 if gtin in chosen:
@@ -387,6 +441,81 @@ def choose(  # noqa: PLR0913, PLR0915 — the batch, its verdict, its save, capt
         return True
 
     commit["save"] = save
+
+
+def choose_qr(  # noqa: PLR0913 — the list, its names, and the four things step 5 reports to
+    sheet: ProcessListSheet,
+    products: list[ProductRecord],
+    *,
+    caption: ui.label,
+    ticks: Ticks,
+    counted: Callable[[int], None],
+    saved: frozenset[str],
+    pick: dict[str, Callable[[], list[str]]],
+) -> None:
+    """Step 5 for QR codes only, which is not a run: the same list and ticks as :func:`choose`.
+
+    Each row says whether it makes a QR code; under the list, the ticked rows that cannot. No
+    funnel and no issue report — nothing is published. ``counted`` hears how many ticked barcodes
+    make a QR code; ``pick["qr"]`` receives what reads them, for Make QR codes.
+
+    **Saves nothing**, and takes no ``commit`` for that reason: the selection file is what the next
+    run reads, and making QR codes must not change the next run's batch.
+    """
+    columns = [
+        {"name": f"c{n}", "label": name or "—", "field": f"c{n}", "align": "left", "sortable": True}
+        for n, name in enumerate(sheet.header)
+    ]
+
+    def row_of(index: int) -> dict[str, Any]:
+        cell = sheet.barcode_at(index)
+        status, detail = qr_status(cell)
+        # What the command gets: the checked GTIN-14. Otherwise the padded form, which is only
+        # used to match the shared-barcode notes and to count the row once.
+        gtin = to_gtin14(cell) if status == QR_CODE and cell else sheet.gtin14_at(index)
+        row = {f"c{n}": value for n, value in enumerate(sheet.rows[index])}
+        return {_ROW: index, **row, _GTIN: gtin, _STATUS: status, _DETAIL: detail, _URL: ""}
+
+    every = [row_of(n) for n in range(len(sheet.rows))]
+    if not ticks.seeded:
+        # The saved batch's ticks, as for a run — a QR job is never saved, so it has none its own.
+        ticks.unticked = unticked_by(every, saved)
+        ticks.seeded = True
+    grid = _scope_table(
+        [*columns, _short(_STATUS, "Status"), _wrapping(_DETAIL, "Detail")],
+        every,
+        untick=ticks.unticked,
+    )
+    issues = ui.column().classes("w-full gap-0 mt-6")
+    names = {p.gtin14: (p.product_name.values.get("nl") or "") for p in products}
+    keys = {int(row[_ROW]) for row in every}
+
+    def describe() -> None:
+        ticked = grid.selected
+        ticks.unticked = keys - {int(row[_ROW]) for row in ticked}
+        makeable = qr_barcodes(ticked)
+        selected = {row[_GTIN] or f"row {row[_ROW]}" for row in ticked}
+        caption.text = qr_line(len(selected), len(makeable))
+        issues.clear()
+        with issues:
+            cannot = [row for row in ticked if row[_STATUS] != QR_CODE]
+            _readonly(
+                f"Cannot get a QR code ({len(cannot)})",
+                "Ticked, but the barcode cell is blank or is not a barcode — wrong length, not "
+                "only digits, or a last digit that does not fit. Correct it in your product list "
+                "and upload it again, or type the right one in the box above.",
+                [*columns, _wrapping(_DETAIL, "Why")],
+                cannot,
+                collapsed=True,
+            )
+            chosen = {row[_GTIN] for row in ticked}
+            for gtin, kind, sentence in shared_barcode_notes(sheet, names):
+                if gtin in chosen:
+                    theme.band(sentence, kind)
+        counted(len(makeable))
+
+    grid.on_select(describe)
+    pick["qr"] = lambda: qr_barcodes(grid.selected)
 
 
 def ticked_products(ticked: list[dict[str, Any]], names: dict[str, str]) -> list[tuple[str, str]]:
