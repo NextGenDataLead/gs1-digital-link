@@ -402,17 +402,31 @@ def save_results(results: ResultsFile) -> None:
 # --- Fingerprint & input gathering -------------------------------------------
 
 
-def _fingerprint(inputs: GenerationInputs, language: str, prompt_version: str) -> str:
-    """Return a stable SHA-256 over the inputs, language, and prompt version.
+#: The inputs the Technische details are assembled from. The prompt sends them as context and
+#: tells the model not to put them in the copy, so they are not what the copy is *about*: a change
+#: to one renews the specs (:mod:`lib.description_parts`), never the wording.
+SPEC_INPUTS: Final = frozenset({"net_content", "dim_height", "dim_width", "dim_depth", "material"})
+
+
+def _fingerprint(
+    inputs: GenerationInputs, language: str, prompt_version: str, *, with_specs: bool = False
+) -> str:
+    """Return a stable SHA-256 over the copy's inputs, language, and prompt version.
 
     Canonical (sorted keys, fixed separators) like ``lib.state.compute_content_hash``, so it is
     deterministic across runs. The producer/model is deliberately excluded: the in-session and
     API backends are interchangeable producers of the same logical copy, so which one wrote a
     results file must not decide whether that file is still about this product.
+
+    :data:`SPEC_INPUTS` are left out — a net-content change used to make the copy stale, and so
+    cost new wording to move one number. ``with_specs`` restores the formula from before that, for
+    reading a basis recorded under it (:func:`lib.copy_translation.legacy_copy_basis`).
     """
     canonical = json.dumps(
         {
-            "inputs": inputs.model_dump(mode="json"),
+            "inputs": inputs.model_dump(
+                mode="json", exclude=None if with_specs else set(SPEC_INPUTS)
+            ),
             "language": language,
             "prompt_version": prompt_version,
         },
@@ -901,6 +915,31 @@ def _technische_details(product: ProductRecord, language: str, fallback: str) ->
     return bullets
 
 
+def material_translated(product: ProductRecord, language: str, default_language: str) -> bool:
+    """Whether ``language``'s material line reads in ``language`` rather than the authored word.
+
+    The default language is the authored one. Any other reads translated only once a run has
+    filled it (:func:`_apply_translations`); until then :func:`_material` falls back to the
+    authored word, which a Specs renewal must not put over a translation already live.
+    """
+    if language == default_language:
+        return True
+    localised = product.extras_localised.get("material")
+    return localised is not None and language in localised.values
+
+
+def technische_block(product: ProductRecord, language: str, fallback: str) -> str | None:
+    """The Technische-details block for one page, from feed data alone; ``None`` with no specs.
+
+    The same block :func:`_assemble_description` writes, on its own: a Specs renewal puts it into
+    a live description without touching the copy around it (:mod:`lib.description_parts`).
+    """
+    technische = _technische_details(product, language, fallback)
+    if not technische:
+        return None
+    return _bullets_block(_labels(language)["technische"], technische)
+
+
 def _assemble_description(
     usps: list[str], product: ProductRecord, language: str, fallback: str
 ) -> str:
@@ -914,9 +953,9 @@ def _assemble_description(
     parts = [f"<p><strong>{usps[0]}</strong></p>"]
     if len(usps) > 1:
         parts.append(_bullets_block(labels["eigenschappen"], usps[1:]))
-    technische = _technische_details(product, language, fallback)
+    technische = technische_block(product, language, fallback)
     if technische:
-        parts.append(_bullets_block(labels["technische"], technische))
+        parts.append(technische)
     return "\n".join(parts)
 
 

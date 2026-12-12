@@ -324,17 +324,38 @@ already live keeps the tagline and Eigenschappen it has: only what changed (a ti
 video) is updated. A product that is not live yet and has no text is left out of the run, and
 Preflight names it.
 
+**A live page also keeps its Technische details** — net content, dimensions and material — unless
+you choose to renew them. They sit in the same block of text as the tagline and Eigenschappen, so
+a new net content in GS1 does **not** reach a live page by itself. Use **Specs** below for that.
+
 1. **Check the live site.** Press **Check the live site**. It asks the website which products in
    your batch are missing the two texts, and answers with three numbers: *no live text · generate*
    (these get written in step 2), *no live text · skip* (the export has nothing to write from —
    that is fixed in MyGS1, not here) and *live text already · skip*. Nothing is written.
 2. **Generate content.** Press **Generate content for N product(s)**. N should be the first number
    from step 1. The text is written in every language and replaces any earlier text for those
-   products. Pages already live with text are left alone unless you tick **Include
-   already-published pages** (off by default), which writes new text for all of them. To pick
-   just a few instead, open **Override** and tick those; nothing there is ticked unless you tick
-   it. No button, but a
-   yellow note about a key? This machine cannot write text — ask your maintainer.
+   products. No button, but a yellow note about a key? This machine cannot write text — ask your
+   maintainer. (It can still save a **Specs** renewal, below.)
+
+   **Renewing pages that are already live.** These are left alone unless you choose otherwise.
+   Under **Renew on live pages** there are two boxes, both off; tick one or both:
+
+   | Specs | Copy | What a ticked live page gets |
+   |:-:|:-:|---|
+   | ✓ | – | New Technische details (net content, dimensions, material) from GS1. The tagline and Eigenschappen stay word for word. No AI. |
+   | – | ✓ | A new tagline and Eigenschappen, written by the AI. The Technische details stay as they are. |
+   | ✓ | ✓ | Both. |
+
+   The **i** next to the boxes explains them. Then tick the products: **Renew every product with
+   live text**, or open **Override** and tick just a few. Nothing is ticked unless you tick it, and
+   the product boxes stay grey until Specs or Copy is chosen. With Copy, a yellow note says how
+   many live pages get new wording. Press the button — it writes the new Copy, if any, and saves
+   the choice; with Specs alone it reads **Save renewal choice**. The Publish screen shows the
+   saved choice before you build the plan.
+
+   With Specs alone, a translated page (French) keeps the material line it already has, because
+   nothing is translated in that run. A page whose text was edited by hand in WordPress is not
+   renewed in part: the run holds it and names it on the Runs screen.
 3. **Review the text.** The text for this batch, per product, per language. **Read it.** This is
    the last comfortable moment to catch a sentence that is wrong; after Publish it is on the live
    site. Text from an earlier batch is never shown here. If you come back to this screen after

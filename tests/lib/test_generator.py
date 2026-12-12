@@ -1128,3 +1128,23 @@ def test_an_undated_results_file_takes_nothing_back() -> None:
     product = _with_copy(nl="Speels")
 
     assert withhold_published_copy([product], {(product.gtin, "nl"): _NOW}, None) == [product]
+
+
+def test_copy_written_before_a_net_content_change_is_still_current() -> None:
+    """Net content, dimensions and material are the Technische details, not the copy.
+
+    The prompt sends them as context and tells the model not to use them, so a change to one is no
+    reason to throw the copy away — that is what made a net-content fix cost new wording.
+    """
+    old = _product()
+    written = _copy_for(old, _ctx("nl"), "Tagline", "Bullet")
+    extras = {**old.extras, "material": "metaal", "dim_height": "400 MMT"}
+
+    edited = _product(net_content="12 H87", extras=extras)
+    merged, _ = merge_generated([edited], written, _ctx("nl"))
+
+    assert merged[0].generated_tagline is not None
+    assert merged[0].generated_tagline.get("nl") == "Tagline"
+    description = merged[0].generated_description
+    assert description is not None
+    assert "12" in description.values["nl"]  # the specs are still assembled from today's feed

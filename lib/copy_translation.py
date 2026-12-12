@@ -48,13 +48,24 @@ _PUBLISHED: Final = "publish"
 def copy_basis(product: ProductRecord, context: GenerationContext) -> str:
     """The fingerprint of what the default language's copy is written from.
 
-    The default language's generation inputs — functional name, 1083, 1067, net content,
-    dimensions, material — and nothing another language carries: not even the values the default
-    language borrows from one (its translation gaps), which would let another language's edit
-    rewrite every page.
+    The default language's generation inputs — functional name, 1083, 1067; not the specs (net
+    content, dimensions, material), which are not the copy — and nothing another language
+    carries: not even the values the default language borrows from one (its translation gaps),
+    which would let another language's edit rewrite every page.
     """
     inputs = _gather_inputs(product, context.default_language, context, gaps=[])
     return _fingerprint(inputs, context.default_language, _BASIS_SALT)
+
+
+def legacy_copy_basis(product: ProductRecord, context: GenerationContext) -> str:
+    """:func:`copy_basis` as it was computed before the specs left it.
+
+    Every page published before then carries a basis in this form. Read as out of date, all of
+    them would fall due at once and every translated page be rewritten for nothing; read as current,
+    they stay — and a later change to the copy's real inputs still moves both forms.
+    """
+    inputs = _gather_inputs(product, context.default_language, context, gaps=[])
+    return _fingerprint(inputs, context.default_language, _BASIS_SALT, with_specs=True)
 
 
 def _is_live(entry: StateEntry) -> bool:
@@ -62,7 +73,11 @@ def _is_live(entry: StateEntry) -> bool:
 
 
 def due_languages(
-    entries: Mapping[str, StateEntry], basis: str, default_language: str
+    entries: Mapping[str, StateEntry],
+    basis: str,
+    default_language: str,
+    *,
+    legacy: str | None = None,
 ) -> frozenset[str]:
     """The live languages of one product whose copy is out of date.
 
@@ -76,15 +91,19 @@ def due_languages(
     A default-language page with no basis is left alone: its text predates the setting, and
     stays (operator, 2026-11-10). Its first translation records that basis on it
     (``run_execute``), so a later change to its GS1 text is seen.
+
+    ``legacy`` is the same basis in its older form (:func:`legacy_copy_basis`): a page recorded
+    under it is as current as one recorded under ``basis``.
     """
+    current = {basis} if legacy is None else {basis, legacy}
     live = {language: entry for language, entry in entries.items() if _is_live(entry)}
     default = live.get(default_language)
-    if default is not None and default.copy_basis not in (None, basis):
+    if default is not None and default.copy_basis is not None and default.copy_basis not in current:
         return frozenset(live)
     return frozenset(
         language
         for language, entry in live.items()
-        if language != default_language and entry.copy_basis != basis
+        if language != default_language and entry.copy_basis not in current
     )
 
 
@@ -118,6 +137,7 @@ def due_units(
             state.entries.get(product.gtin, {}),
             copy_basis(product, context),
             context.default_language,
+            legacy=legacy_copy_basis(product, context),
         )
     }
 

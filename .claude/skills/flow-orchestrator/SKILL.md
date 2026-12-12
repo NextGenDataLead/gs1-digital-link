@@ -232,7 +232,12 @@ other eleven keep their numbers so every cross-reference to "step 8" — here, i
 
 4. **Plan.** Run `python -m scripts.run_plan {client}` — **with `--links-only` in `links` mode**,
    and only then: `run_execute` refuses a links-only plan in any other mode — and read
-   `output/{client}/plan.json`. When the client sets `process_list.target_url_column`, a row may
+   `output/{client}/plan.json`. **Renewing live pages:** when the operator chose on the Content
+   screen to renew parts of live pages, the choice sits beside the saved selection as
+   `{selection}.renew.json` (`gtins`, `specs`, `copy`). Say what it renews and pass it, in
+   `pages`/`both` only: `--renew-gtins {comma-separated} --renew-parts specs|copy|specs,copy`.
+   Those products' live pages are then CHANGED even when nothing in GS1 moved. Never add these
+   flags on your own: a renewal rewrites live pages, so it is the operator's choice, made there. When the client sets `process_list.target_url_column`, a row may
    carry `listed_url`: the page the operator named for a product whose page this tool did not
    make. In `links` mode the GS1 record's Dutch (default) link points at that page — so a Dutch
    phone, and any phone in a language with no link, resolves to it — and its French link at the
@@ -328,6 +333,13 @@ other eleven keep their numbers so every cross-reference to "step 8" — here, i
      A `gs1_link` key means something different from a content change: the page is published
      but its resolver link was never written (a previous `pages` run). Present it as
      `Changes: resolver link not written yet` — nothing about the page is changing.
+     A `specs` key (`as on the page → from GS1 data`) and/or a `copy` key (`as on the page →
+     rewritten`) mean the operator chose to renew that part of the live page; with only one of
+     them, the other part stays exactly as the page carries it. A row with `keeps_live_copy`
+     and no `specs` key keeps its **whole** description — the Technische details (net content,
+     dimensions, material) included — so say so: `Text: keeps the tagline, Eigenschappen and
+     Technische details already on the page`. A new net content does not reach a live page
+     unless Specs was chosen.
      A `gs1_link_out_of_date` key means the resolver link *was* written, but no longer says what
      the page does — most often a `pages` run renamed the product after the link went out. Present
      it as `Changes: GS1 record out of date with the page (e.g. a new title)`. A `links` run

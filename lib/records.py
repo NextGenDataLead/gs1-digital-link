@@ -233,6 +233,18 @@ class PlanRow(BaseModel):
     #: ``generator.translate_copy``: the default language's text this row's copy was written from,
     #: recorded on the state entry when the row is written. ``None`` on a row carrying no copy.
     copy_basis: str | None = None
+    #: The parts of this live page the operator chose to renew (:data:`RENEW_PARTS`), from the
+    #: Content screen's Specs / Copy boxes; ``()`` on every other row. A row renewing one part and
+    #: not the other is written by splicing the live description (:mod:`lib.description_parts`).
+    renew: tuple[str, ...] = ()
+
+
+#: The Technische details — net content, dimensions, material — of a live page's description.
+RENEW_SPECS: Final = "specs"
+#: The tagline and the Eigenschappen block of a live page's description.
+RENEW_COPY: Final = "copy"
+#: The parts a live page can be renewed in, in the order every surface names them.
+RENEW_PARTS: Final = (RENEW_SPECS, RENEW_COPY)
 
 
 class SkipReason(StrEnum):

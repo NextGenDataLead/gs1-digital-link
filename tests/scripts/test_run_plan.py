@@ -1593,3 +1593,73 @@ def test_a_live_product_whose_copy_is_out_of_date_survives_the_pilot_gate(
     _patch_client(monkeypatch, translating)
     assert run_plan.main(["acme", "--products", str(products)]) == 0
     assert {row.gtin for row in _read_plan().rows} == {GTIN_A}
+
+
+# --- renewing live pages (Content screen: Specs / Copy, operator 2026-12-11) ---
+
+
+def test_renewing_copy_rewrites_a_live_page_whose_data_did_not_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ticking a product to renew its copy must reach the page — before, the plan dropped it."""
+    monkeypatch.chdir(tmp_path)
+    _patch_client(monkeypatch, _make_config(generator=GeneratorConfig(enabled=True)))
+    products = tmp_path / "products.json"
+    _write_products(products, [_product(GTIN_A)])
+    _copy_with(GTIN_A, "nl", usps=["Tagline", "Bullet"])
+    _plan_and_publish(products)
+
+    _copy_with(GTIN_A, "nl", usps=["A sharper tagline", "Bullet"])
+    code = run_plan.main(
+        ["acme", "--products", str(products), "--renew-gtins", GTIN_A, "--renew-parts", "copy"]
+    )
+
+    assert code == 0
+    row = next(r for r in _read_plan().rows if r.gtin == GTIN_A)
+    assert row.classification is PlanClassification.CHANGED
+    assert row.renew == ("copy",)
+
+
+def test_renewing_specs_keeps_the_live_text_and_drops_the_new_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _patch_client(monkeypatch, _make_config(generator=GeneratorConfig(enabled=True)))
+    products = tmp_path / "products.json"
+    _write_products(products, [_product(GTIN_A)])
+    _copy_with(GTIN_A, "nl", usps=["Tagline", "Bullet"])
+    _plan_and_publish(products)
+
+    _copy_with(GTIN_A, "nl", usps=["Unasked-for wording", "Bullet"])
+    run_plan.main(
+        ["acme", "--products", str(products), "--renew-gtins", GTIN_A, "--renew-parts", "specs"]
+    )
+
+    row = next(r for r in _read_plan().rows if r.gtin == GTIN_A)
+    assert row.classification is PlanClassification.CHANGED
+    assert row.renew == ("specs",)
+    assert row.keeps_live_copy
+    assert row.product.generated_tagline is None
+
+
+def test_the_renew_flags_go_together(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as exc:
+        run_plan.main(["acme", "--renew-gtins", GTIN_A])
+
+    assert exc.value.code == 2
+
+
+def test_an_unknown_renew_part_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    _patch_client(monkeypatch, _make_config())
+    products = tmp_path / "products.json"
+    _write_products(products, [_product(GTIN_A)])
+
+    code = run_plan.main(
+        ["acme", "--products", str(products), "--renew-gtins", GTIN_A, "--renew-parts", "title"]
+    )
+
+    assert code == 2
+    assert not Path("output/acme/plan.json").exists()
