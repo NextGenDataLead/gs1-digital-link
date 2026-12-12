@@ -15,6 +15,7 @@ from lib.copy_translation import (
     default_copy,
     due_languages,
     due_units,
+    legacy_copy_basis,
     translation_requests,
 )
 from lib.generator import (
@@ -219,3 +220,35 @@ def test_without_the_setting_nothing_is_ever_due() -> None:
 
     assert due_units([_product()], state, _context(translate=False)) == set()
     assert due_units([_product()], state, _context()) == {(GTIN, "fr")}
+
+
+def test_the_basis_does_not_move_with_the_specs() -> None:
+    """A net-content change is a Specs renewal, not a reason to rewrite every language's copy."""
+    product = _product()
+    moved = product.model_copy(update={"net_content": "12 H87"})
+
+    assert copy_basis(moved, _context()) == copy_basis(product, _context())
+
+
+def test_a_basis_recorded_before_specs_left_it_is_still_current() -> None:
+    """Pages published under the old formula must not all fall due on upgrade."""
+    product = _product()
+    legacy = legacy_copy_basis(product, _context())
+    assert legacy != copy_basis(product, _context())
+    state = State(
+        client_id="democlient", entries={GTIN: {"nl": _entry(legacy), "fr": _entry(legacy)}}
+    )
+
+    assert due_units([product], state, _context()) == set()
+
+
+def test_a_legacy_basis_still_sees_a_change_to_the_default_text() -> None:
+    legacy = legacy_copy_basis(_product(), _context())
+    state = State(
+        client_id="democlient", entries={GTIN: {"nl": _entry(legacy), "fr": _entry(legacy)}}
+    )
+
+    assert due_units([_product(nl="Een andere zin")], state, _context()) == {
+        (GTIN, "nl"),
+        (GTIN, "fr"),
+    }

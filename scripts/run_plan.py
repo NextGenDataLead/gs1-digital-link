@@ -74,6 +74,9 @@ from lib.link_set import link_is_stale
 from lib.media_video import VideoGate, canon_gtin
 from lib.process_list import load_listed_targets, load_process_list
 from lib.records import (
+    RENEW_COPY,
+    RENEW_PARTS,
+    RENEW_SPECS,
     Plan,
     PlanClassification,
     PlanRow,
@@ -83,6 +86,7 @@ from lib.records import (
     SourceIssue,
     State,
 )
+from lib.renew_choice import Renewal
 from lib.state import diff_against_state, load_state, video_arrived
 
 _log = logging.getLogger("scripts.run_plan")
@@ -338,12 +342,33 @@ def _with_listed_urls(rows: list[PlanRow], listed: dict[str, str]) -> list[PlanR
     ]
 
 
+def _renewing(products: list[ProductRecord], renew: Renewal | None) -> dict[str, tuple[str, ...]]:
+    """``gtin -> parts`` for the products ``renew`` names, keyed as the plan keys them.
+
+    The Content screen names products by their 14-digit barcode; a product the batch does not
+    hold is named back on stderr rather than dropped without a word.
+    """
+    if renew is None:
+        return {}
+    named = set(renew.gtins)
+    found = {product.gtin: renew.parts for product in products if product.gtin14 in named}
+    missing = named - {product.gtin14 for product in products}
+    if missing:
+        print(
+            f"warning: {len(missing)} product(s) ticked for renewal are not in this batch: "
+            + ", ".join(sorted(missing)),
+            file=sys.stderr,
+        )
+    return found
+
+
 def _build_plan(
     cfg: ClientConfig,
     products: list[ProductRecord],
     *,
     include_published: bool = False,
     links_only: bool = False,
+    renew: Renewal | None = None,
 ) -> _PlanResult:
     """Gate, assign categories, merge generated copy, classify, and assemble the :class:`Plan`.
 
@@ -367,13 +392,14 @@ def _build_plan(
     gate = None if links_only else video_gate_for(cfg)
     translation = None if links_only else _translation_context(cfg)
     due = set() if translation is None else due_units(candidates, state, translation)
+    renewing = {} if links_only else _renewing(candidates, renew)
     candidates, excluded = _pilot_gate(
         candidates,
         state,
         excluded,
         gate,
         include_published=include_published,
-        due={gtin for gtin, _ in due},
+        due={gtin for gtin, _ in due} | set(renewing),
     )
 
     candidates, category_issues = _assign_categories(cfg, candidates)
@@ -411,6 +437,7 @@ def _build_plan(
         hash_source=feed_view,
         name_required=not links_only,
         **_copy_translation(translation, list(feed_view.values()), state),
+        renew=renewing,
     )
     rows = _mark_stale_links(cfg, rows, state)
     counts = {c: sum(1 for row in rows if row.classification is c) for c in PlanClassification}
@@ -640,7 +667,39 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             "other mode"
         ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--renew-gtins",
+        help=(
+            "Comma-separated barcodes whose LIVE pages to renew even when their GS1 data has not "
+            "changed — the Content screen's ticks. Needs --renew-parts"
+        ),
+    )
+    parser.add_argument(
+        "--renew-parts",
+        help=(
+            "What to renew on those pages: specs (the Technische details, from GS1 data), copy "
+            "(the tagline and Eigenschappen, as generated), or specs,copy. Needs --renew-gtins"
+        ),
+    )
+    args = parser.parse_args(argv)
+    if bool(args.renew_gtins) != bool(args.renew_parts):
+        parser.error("--renew-gtins and --renew-parts go together")
+    return args
+
+
+def _renewal(args: argparse.Namespace) -> Renewal | None:
+    """The renewal the flags name, or ``None``. Raises ``ConfigError`` on an unknown part."""
+    if not args.renew_gtins:
+        return None
+    parts = {part.strip() for part in args.renew_parts.split(",") if part.strip()}
+    unknown = parts - set(RENEW_PARTS)
+    if unknown or not parts:
+        raise ConfigError(
+            f"--renew-parts: {', '.join(sorted(unknown)) or 'nothing'} is not one of "
+            + ", ".join(RENEW_PARTS)
+        )
+    gtins = tuple(g.strip() for g in args.renew_gtins.split(",") if g.strip())
+    return Renewal(gtins=gtins, specs=RENEW_SPECS in parts, copy=RENEW_COPY in parts)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -653,8 +712,13 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.products) if args.products else _default_products_path(cfg.client_id)
         )
         products = _load_products(products_path)
+        renew = _renewal(args)
         result = _build_plan(
-            cfg, products, include_published=args.include_published, links_only=args.links_only
+            cfg,
+            products,
+            include_published=args.include_published,
+            links_only=args.links_only,
+            renew=renew,
         )
     except (
         ConfigError,
@@ -682,6 +746,11 @@ def main(argv: list[str] | None = None) -> int:
     _write_summary(cfg.client_id, summary)
     _log.info("wrote plan for %s (%d rows) to %s", cfg.client_id, result.plan.total, path)
     print(summary.text, file=sys.stderr)
+    if renew is not None:
+        print(
+            f"renewing on live pages of {len(renew.gtins)} product(s): " + ", ".join(renew.parts),
+            file=sys.stderr,
+        )
     return _EXIT_OK
 
 

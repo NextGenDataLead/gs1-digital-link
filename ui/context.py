@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from lib import renew_choice
 from lib.batch import Batch, in_force
 from lib.config import ClientConfig, ProcessListConfig, get_client, resolve_client_id
 from lib.errors import ConfigError, ProcessListError
@@ -26,6 +27,7 @@ from lib.media_video import canon_gtin
 from lib.process_list import load_process_list
 from lib.provenance import history_path, read
 from lib.records import Plan, PlanSummary, ProductRecord, RunOutcome, State
+from lib.renew_choice import Renewal
 from lib.run_files import iter_logs, newest_log, stamp_of
 from ui import DATA_ROOT, progress
 
@@ -651,6 +653,33 @@ def batch_mode(cfg: ClientConfig | None) -> Mode | None:
         return None
     batch = batch_in_force(cfg)
     return batch.mode if batch is not None else None
+
+
+def renewal(cfg: ClientConfig | None) -> Renewal | None:
+    """What the Content screen chose to renew on live pages for the batch in force, or ``None``.
+
+    Read from beside the saved selection, and only while that selection is the one it was saved
+    with (:mod:`lib.renew_choice`) — saving the selection again makes it another batch.
+    """
+    selection = _selection_file(cfg)
+    return renew_choice.read(selection) if selection is not None else None
+
+
+def save_renewal(cfg: ClientConfig | None, choice: Renewal) -> bool:
+    """Keep ``choice`` for the batch in force. ``False`` when there is no saved selection to
+    keep it beside — nothing to renew against, and nothing was written."""
+    selection = _selection_file(cfg)
+    if selection is None:
+        return False
+    renew_choice.write(selection, choice)
+    return True
+
+
+def _selection_file(cfg: ClientConfig | None) -> Path | None:
+    if cfg is None or cfg.process_list is None:
+        return None
+    selection = _resolved(cfg.process_list.path)
+    return selection if selection.is_file() else None
 
 
 def _stamp_of(path: Path | None) -> tuple[float, int] | None:

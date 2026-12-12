@@ -22,7 +22,7 @@ from nicegui import context as nicegui_context
 from nicegui import events, ui
 
 from lib.gates import PERMANENCE_WARNING, REVERSIBLE_NOTE, Gate, GateOption, Mode
-from lib.records import PlanClassification, PlanRow, SkipReason
+from lib.records import RENEW_COPY, RENEW_SPECS, PlanClassification, PlanRow, SkipReason
 from lib.result_sheet import load_outcomes
 from lib.run_files import newest_log
 from ui import DATA_ROOT, context, publish_outcome, runner, theme
@@ -473,6 +473,7 @@ class _Flow:
                     self.cid,
                     include_published=self.include_published,
                     links_only=self.session.mode is Mode.LINKS,
+                    renewal=context.renewal(self.cfg),
                 )
             )
             # These rows are not the rows those decisions were made about. Carrying an *apply*
@@ -514,11 +515,21 @@ class _Flow:
             value=self.include_published,
             on_change=toggle,
         )
+        renewal = context.renewal(self.cfg)
+        if renewal is not None and self.session.mode is not Mode.LINKS:
+            # Said here because the choice was made a screen ago, and it reaches live pages.
+            parts = " and ".join(part.capitalize() for part in renewal.parts)
+            theme.band(
+                f"From the Content screen: renew {parts} on the live pages of "
+                f"{len(renewal.gtins)} product(s), whether or not their GS1 data changed.",
+                "quiet",
+            )
         theme.command(
             runner.run_plan_argv(
                 self.cid,
                 include_published=self.include_published,
                 links_only=self.session.mode is Mode.LINKS,
+                renewal=context.renewal(self.cfg),
             )
         )
         theme.action("Build the plan", build_plan)
@@ -1012,13 +1023,30 @@ def _changes(row: PlanRow) -> list[str]:
     * a `gs1_link` key — the page is published and its resolver link was never written. Nothing
       about the page is changing, which is why it does not read as a content change.
     """
-    return _change_lines(row) + (
-        # Said on the row it applies to: Apply on this one rewrites the title and the data, not
-        # the tagline or the description — no copy was written for it this run.
-        ["Text: keeps the tagline and description already on the page"]
-        if row.keeps_live_copy
-        else []
-    )
+    return _change_lines(row) + _text_line(row)
+
+
+def _text_line(row: PlanRow) -> list[str]:
+    """What happens to the page's text, said on the row it applies to.
+
+    A row keeping its live text keeps the whole description — the Technische details included,
+    which are GS1 data, not copy: a new net content does not reach the page unless Specs is chosen
+    (operator, 2026-12-11). Saying only "keeps the tagline and description" let that pass unseen.
+    """
+    if RENEW_SPECS in row.renew and row.keeps_live_copy:
+        return [
+            "Text: keeps the tagline and Eigenschappen already on the page; renews the "
+            "Technische details from GS1 data"
+        ]
+    if RENEW_COPY in row.renew and RENEW_SPECS not in row.renew:
+        return ["Text: new tagline and Eigenschappen; keeps the Technische details on the page"]
+    if row.keeps_live_copy:
+        return [
+            "Text: keeps the tagline, Eigenschappen and Technische details (net content, "
+            "dimensions, material) already on the page — tick Specs on the Content screen to "
+            "renew those"
+        ]
+    return []
 
 
 def _change_lines(row: PlanRow) -> list[str]:

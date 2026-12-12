@@ -44,6 +44,8 @@ from lib.errors import ConfigError, StateError
 from lib.mandatory import missing_mandatory
 from lib.media_video import canon_gtin
 from lib.records import (
+    RENEW_COPY,
+    RENEW_SPECS,
     PlanClassification,
     PlanRow,
     ProductRecord,
@@ -392,6 +394,26 @@ def _with_copy_diff(
     return {**(diff or {}), "copy": ("out of date", "rewritten")}
 
 
+def _with_renew_diff(
+    diff: dict[str, tuple[str, str]] | None, parts: tuple[str, ...]
+) -> dict[str, tuple[str, str]] | None:
+    """``diff`` plus one line per part the operator chose to renew on this live page."""
+    if not parts:
+        return diff
+    lines = {
+        RENEW_SPECS: ("as on the page", "from GS1 data"),
+        RENEW_COPY: ("as on the page", "rewritten"),
+    }
+    return {**(diff or {}), **{part: lines[part] for part in parts if part in lines}}
+
+
+def _published(prior: StateEntry | None) -> bool:
+    """Whether ``prior`` records a page that is live — the only kind a renewal applies to."""
+    return (
+        prior is not None and prior.wp_page_id is not None and prior.wp_status == _PUBLISHED_STATUS
+    )
+
+
 def _row_diff(  # noqa: PLR0913 — one argument per recorded field the diff compares
     prior: StateEntry | None,
     classification: PlanClassification,
@@ -594,6 +616,7 @@ def diff_against_state(  # noqa: PLR0913 — planning needs the products, baseli
     name_required: bool = True,
     copy_due: Collection[tuple[str, str]] = frozenset(),
     copy_bases: Mapping[str, str] | None = None,
+    renew: Mapping[str, Collection[str]] | None = None,
 ) -> PlanDiff:
     """Classify each ``(GTIN, language)`` against prior state, building plan rows (§4.8, §8.2).
 
@@ -668,6 +691,13 @@ def diff_against_state(  # noqa: PLR0913 — planning needs the products, baseli
             classifies as it otherwise would, and keeps its text.
         copy_bases: ``gtin -> copy_basis`` under ``translate_copy``, recorded on each row that
             carries copy so the state entry says what that copy was written from.
+        renew: ``gtin -> parts`` the operator chose to renew on that product's live pages — the
+            Content screen's Specs / Copy boxes (:mod:`lib.renew_choice`). A published page of
+            such a product is CHANGED even when nothing else is, and carries ``PlanRow.renew``.
+            Without ``copy`` among the parts, any copy this run holds for it is dropped from the
+            row, so the page keeps its live text whatever a results file says; with ``copy`` and
+            no copy generated, the unit is skipped (E21) rather than written without what was
+            asked for. A unit with no published page is planned as it otherwise would be.
         name_required: When False (a links-only plan), a language with no ``product_name`` is
             kept rather than dropped (E18): it writes no page, and its name is only the label of
             its link in the GS1 record, so it borrows the default language's name, or failing
@@ -748,11 +778,28 @@ def diff_against_state(  # noqa: PLR0913 — planning needs the products, baseli
                 video_file,
                 video_on_disk=on_disk,
             )
-            tagline = product.generated_tagline
+            parts = tuple((renew or {}).get(product.gtin, ())) if _published(prior) else ()
+            row_product = product
+            if parts and RENEW_COPY not in parts:
+                row_product = product.model_copy(
+                    update={"generated_tagline": None, "generated_description": None}
+                )
+            tagline = row_product.generated_tagline
             has_copy = bool(tagline and tagline.values.get(language))
+            if parts and RENEW_COPY in parts and not has_copy:
+                skipped.append(
+                    _skip(
+                        product.gtin,
+                        language,
+                        SkipReason.NO_GENERATED_COPY,
+                        "Copy ticked for renewal but none generated — Generate on the Content "
+                        "screen, then plan again",
+                    )
+                )
+                continue
             copyless = require_generated_copy and not has_copy
             due = has_copy and (product.gtin, language) in copy_due
-            if due and unit.classification is PlanClassification.UNCHANGED:
+            if (due or parts) and unit.classification is PlanClassification.UNCHANGED:
                 unit = unit._replace(classification=PlanClassification.CHANGED)
             keeps_live = copyless and keeps_live_copy(prior, unit.classification)
             if (
@@ -778,19 +825,23 @@ def diff_against_state(  # noqa: PLR0913 — planning needs the products, baseli
                     slug=unit.slug,
                     content_hash=unit.content_hash,
                     target_url=unit.target_url,
-                    diff=_with_copy_diff(
-                        _row_diff(
-                            prior,
-                            unit.classification,
-                            title,
-                            unit.target_url,
-                            video_file,
-                            video_on_disk=on_disk,
+                    diff=_with_renew_diff(
+                        _with_copy_diff(
+                            _row_diff(
+                                prior,
+                                unit.classification,
+                                title,
+                                unit.target_url,
+                                video_file,
+                                video_on_disk=on_disk,
+                            ),
+                            due=due,
                         ),
-                        due=due,
+                        parts,
                     ),
-                    product=product,
+                    product=row_product,
                     keeps_live_copy=keeps_live,
+                    renew=parts,
                     copy_basis=(copy_bases.get(product.gtin) if copy_bases and has_copy else None),
                 )
             )

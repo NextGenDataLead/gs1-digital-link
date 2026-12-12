@@ -123,10 +123,13 @@ from lib.records import (
     PlanClassification,
     PlanRow,
     ProductImage,
+    ProductRecord,
     RunOutcome,
     State,
     StateEntry,
 )
+from lib.renew_page import RenewRefusedError, description_field, is_partial, renewed
+from lib.renew_page import preview as renew_preview
 from lib.result_sheet import build as build_result_sheet
 from lib.result_sheet import load_products
 from lib.run_files import (
@@ -726,6 +729,26 @@ def _page_terms(cfg: ClientConfig, row: PlanRow, wp: WordPressClient) -> dict[st
     return terms
 
 
+def _renewed_product(
+    cfg: ClientConfig, row: PlanRow, wp: WordPressClient, prior: StateEntry | None
+) -> ProductRecord:
+    """``row.product`` with its description spliced from the live page (:mod:`lib.renew_page`).
+
+    The page is read by id with no ``lang=`` (``read_page``): on this WPML site a language-scoped
+    read answers ``acf: []`` for a page whose fields are populated, which would read as a page
+    with no text and refuse every renewal — or worse, splice into nothing.
+    """
+    field = description_field(cfg.wordpress.acf_map)
+    if field is None:
+        raise RenewRefusedError("wordpress.acf_map names no description field; nothing renewed")
+    if prior is None or prior.wp_page_id is None:
+        raise RenewRefusedError("no published page is recorded for it — plan again")
+    page = wp.read_page(cfg.wordpress.post_type, prior.wp_page_id) or {}
+    acf = page.get("acf")
+    values = acf if isinstance(acf, dict) else {}
+    return renewed(row, str(values.get(field) or ""), cfg.wordpress.default_language)
+
+
 def _upsert_row(  # noqa: PLR0913 — one collaborator per step, plus the outcome it annotates
     cfg: ClientConfig,
     row: PlanRow,
@@ -752,6 +775,10 @@ def _upsert_row(  # noqa: PLR0913 — one collaborator per step, plus the outcom
             "planned to keep the live page's text, but no published page is recorded for it — "
             "write copy for it on the Content screen, then plan again"
         )
+    if is_partial(row):
+        # Specs without Copy, or Copy without Specs: the description is one field, so the part
+        # that is kept comes from the live page. Read before any upload — a refusal costs nothing.
+        row = row.model_copy(update={"product": _renewed_product(cfg, row, wp, prior)})
     html = engine.render(row.product, row.language, _client_meta(cfg))
     terms = _page_terms(cfg, row, wp)  # before any upload: a missing term must cost nothing
     # Themes that render from ACF (Oxygen) ignore post_content entirely, so for those
@@ -1176,6 +1203,9 @@ def _preview_text(cfg: ClientConfig, row: PlanRow, mode: _Mode) -> str:
             f"upsert WP {cfg.wordpress.post_type!r} page {row.slug!r}{media}{category}, then link "
             f"this GTIN's languages as translations"
         )
+        renewal = renew_preview(row, cfg.wordpress.default_language)
+        if renewal:
+            parts.append(renewal)
     if mode.writes_links and _unlinked(cfg, row):
         default = cfg.wordpress.default_language
         parts.append(

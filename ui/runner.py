@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from lib.gates import Mode
+from lib.renew_choice import Renewal
 from ui import DATA_ROOT
 
 #: Exit codes are uniform across all the scripts (docs/troubleshooting.md).
@@ -246,7 +247,11 @@ def parse_export_argv(client_id: str | None, *, dry_run: bool = False) -> list[s
 
 
 def run_plan_argv(
-    client_id: str | None, *, include_published: bool = False, links_only: bool = False
+    client_id: str | None,
+    *,
+    include_published: bool = False,
+    links_only: bool = False,
+    renewal: Renewal | None = None,
 ) -> list[str]:
     """Classify every unit against prior state.
 
@@ -256,12 +261,17 @@ def run_plan_argv(
 
     ``links_only`` builds the plan for a ``links`` run: products with no generated copy stay in
     it, since no page is rendered. ``run_execute`` refuses such a plan in any other mode.
+
+    ``renewal`` is the Content screen's saved choice (:mod:`lib.renew_choice`): the ticked live
+    products and the parts to renew on them. A links-only plan renders no page, so it carries none.
     """
     argv = ["-m", "scripts.run_plan", *([client_id] if client_id else [])]
     if include_published:
         argv.append("--include-published")
     if links_only:
         argv.append("--links-only")
+    elif renewal is not None and renewal.gtins and renewal.parts:
+        argv += ["--renew-gtins", ",".join(renewal.gtins), "--renew-parts", ",".join(renewal.parts)]
     return argv
 
 

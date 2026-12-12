@@ -32,6 +32,7 @@ from lib.records import (
     StateEntry,
 )
 from lib.state import (
+    PlanDiff,
     classify_units,
     compute_content_hash,
     diff_against_state,
@@ -1620,3 +1621,99 @@ def test_out_of_date_copy_with_no_new_copy_leaves_the_page_alone() -> None:
         (PlanClassification.UNCHANGED, None)
     ]
     assert skipped == []
+
+
+# --- renewing a live page's parts (Content screen: Specs / Copy, operator 2026-12-11) ---
+
+
+def _renew(
+    product: ProductRecord, fed: ProductRecord, *parts: str, state: State | None = None
+) -> PlanDiff:
+    return diff_against_state(
+        [product],
+        _live(fed) if state is None else state,
+        ["nl"],
+        _wp(),
+        require_generated_copy=True,
+        hash_source={product.gtin: fed},
+        renew={product.gtin: parts},
+    )
+
+
+def test_renewing_specs_rewrites_an_unchanged_live_page_keeping_its_text() -> None:
+    product = _product()
+
+    rows, skipped = _renew(product, product, "specs")
+
+    assert skipped == []
+    (row,) = rows
+    assert row.classification is PlanClassification.CHANGED
+    assert row.renew == ("specs",)
+    assert row.keeps_live_copy
+    assert row.diff == {"specs": ("as on the page", "from GS1 data")}
+
+
+def test_renewing_specs_alone_drops_copy_a_results_file_still_holds() -> None:
+    """Copy unticked means the live wording stays, whatever an earlier generation left behind."""
+    fed = _product()
+    product = _product(
+        generated_tagline=LocalisedText(values={"nl": "Oude run"}),
+        generated_description=LocalisedText(values={"nl": "<p><strong>Oude run</strong></p>"}),
+    )
+
+    (row,), _ = _renew(product, fed, "specs")
+
+    assert row.product.generated_tagline is None
+    assert row.product.generated_description is None
+    assert row.keeps_live_copy
+
+
+def test_renewing_copy_rewrites_an_unchanged_live_page_with_the_new_copy() -> None:
+    """The gap this closes: regenerated copy over unchanged GS1 data never reached the page."""
+    fed = _product()
+    product = _product(generated_tagline=LocalisedText(values={"nl": "Nieuw"}))
+
+    (row,), _ = _renew(product, fed, "specs", "copy")
+
+    assert row.classification is PlanClassification.CHANGED
+    assert row.renew == ("specs", "copy")
+    assert not row.keeps_live_copy
+    assert row.diff == {
+        "specs": ("as on the page", "from GS1 data"),
+        "copy": ("as on the page", "rewritten"),
+    }
+
+
+def test_renewing_copy_that_was_never_generated_is_held_not_written_without_it() -> None:
+    product = _product()
+
+    rows, skipped = _renew(product, product, "copy")
+
+    assert rows == []
+    assert [s.reason for s in skipped] == [SkipReason.NO_GENERATED_COPY]
+    assert "Copy ticked" in skipped[0].detail
+
+
+def test_a_renewal_does_not_apply_to_a_product_with_no_live_page() -> None:
+    product = _product(generated_tagline=LocalisedText(values={"nl": "Nieuw"}))
+
+    (row,), _ = _renew(product, product, "specs", state=State(client_id="democlient", entries={}))
+
+    assert row.classification is PlanClassification.NEW
+    assert row.renew == ()
+
+
+def test_a_product_not_ticked_for_renewal_is_planned_as_before() -> None:
+    product = _product()
+
+    rows, _ = diff_against_state(
+        [product],
+        _live(product),
+        ["nl"],
+        _wp(),
+        require_generated_copy=True,
+        hash_source={product.gtin: product},
+        renew={"00000000000000": ("specs",)},
+    )
+
+    assert [(r.classification, r.renew) for r in rows] == [(PlanClassification.UNCHANGED, ())]

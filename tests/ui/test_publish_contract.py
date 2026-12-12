@@ -253,7 +253,7 @@ def test_the_displayed_command_carries_the_flag() -> None:
     ]
     assert len(calls) == 2, "expected exactly the displayed command and the executed one"
     for call in calls:
-        for flag in ("include_published", "links_only"):
+        for flag in ("include_published", "links_only", "renewal"):
             assert any(kw.arg == flag for kw in call.keywords), (
                 f"every run_plan_argv call on this screen must pass {flag} explicitly"
             )

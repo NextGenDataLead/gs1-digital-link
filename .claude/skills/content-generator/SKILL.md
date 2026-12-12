@@ -24,8 +24,10 @@ per-language copy following the versioned voice template, and writes
 every unit the next run publishes is written again then, and this producer stays interchangeable
 with the headless API backend. The batch is this run's rows — the units that classify NEW or
 CHANGED — not every unit in scope: an already-live, unchanged page is not republished, so writing
-copy for it would be text nothing reads. Answer the requests file as it stands; it is already
-narrowed. Tone is **concise and business-like, not
+copy for it would be text nothing reads — unless the operator ticked it on the Content screen to
+renew its **Copy**, which makes its page CHANGED at plan time. Answer the requests file as it
+stands; it is already narrowed. Net content, dimensions and material are context only: they are
+the page's Technische details, assembled from GS1 data, and never belong in the copy. Tone is **concise and business-like, not
 conversational** — the operator is reviewing copy, not reading prose. Generated content is reviewed
 **twice before it can reach a page** — here (the results file) and again in `plan.json`. There is no third
 look: execute writes each page at `wordpress.post_status`, which ships as `publish`, so the page is

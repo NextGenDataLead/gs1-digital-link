@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from lib.renew_choice import Renewal
 from ui import DATA_ROOT, REPO_ROOT, runner
 
 
@@ -171,6 +172,19 @@ def test_the_dot_env_rule_is_enforced_elsewhere() -> None:
         ),
         (
             lambda: runner.run_plan_argv("acme", links_only=True),
+            ["-m", "scripts.run_plan", "acme", "--links-only"],
+        ),
+        (
+            lambda: runner.run_plan_argv(
+                "acme", renewal=Renewal(gtins=("01", "02"), specs=True, copy=False)
+            ),
+            ["-m", "scripts.run_plan", "acme", "--renew-gtins", "01,02", "--renew-parts", "specs"],
+        ),
+        (
+            # A links-only plan renders no page, so a renewal has nothing to renew.
+            lambda: runner.run_plan_argv(
+                "acme", links_only=True, renewal=Renewal(gtins=("01",), specs=True, copy=True)
+            ),
             ["-m", "scripts.run_plan", "acme", "--links-only"],
         ),
         (

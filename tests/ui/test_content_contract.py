@@ -224,13 +224,50 @@ def test_one_button_writes_both_halves_of_the_run() -> None:
     handler = next(node for node in ast.walk(panel) if isinstance(node, ast.AsyncFunctionDef))
     assert "chosen" in _calls(handler), "the handler captured a set instead of re-reading it"
 
-    buttons = [
+    def actions(node: ast.AST) -> list[ast.Call]:
+        return [
+            inner
+            for inner in ast.walk(node)
+            if isinstance(inner, ast.Call) and getattr(inner.func, "attr", None) == "action"
+        ]
+
+    # `theme.action` builds every button on this screen: one to ask the site, one to write — and,
+    # only on a machine with no key (`_save_only`), one that saves a Specs renewal, which writes
+    # no text. Never both of the last two: the panel returns the save-only one in place of its own.
+    save_only = actions(_function("_save_only"))
+    assert len(save_only) == 1
+    assert len(actions(_tree())) - len(save_only) == 2
+
+
+def test_nothing_is_chosen_to_renew_until_the_operator_chooses_it() -> None:
+    """Specs and Copy start unticked: renewing nothing is the default, as for the products."""
+    checkboxes = [
         node
-        for node in ast.walk(_tree())
-        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "action"
+        for node in ast.walk(_function("_renew_parts"))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "checkbox"
     ]
-    # `theme.action` builds every button on this screen: one to ask the site, one to write.
-    assert len(buttons) == 2, f"expected two buttons on this screen; found {len(buttons)}"
+    assert [ast.literal_eval(call.args[0]) for call in checkboxes] == ["Specs", "Copy"]
+    for call in checkboxes:
+        value = next((kw.value for kw in call.keywords if kw.arg == "value"), None)
+        assert isinstance(value, ast.Constant) and value.value is False
+
+
+def test_the_parts_are_explained_once_and_the_cost_is_on_the_page() -> None:
+    """The ⓘ holds what is true every time; new wording on live pages is a band, never hidden."""
+    assert "explanation" in _calls(_function("_renew_parts"))
+    assert "set_visibility" in _calls(_function("_warn_rewording"))
+    source = _CONTENT.read_text("utf-8")
+    assert "get new " in source and "wording" in source
+
+
+def test_the_renewal_is_saved_on_every_press_so_an_empty_one_clears_the_last() -> None:
+    handler = next(
+        node
+        for node in ast.walk(_function("_generate_panel"))
+        if isinstance(node, ast.AsyncFunctionDef)
+    )
+    assert "_keep" in _calls(handler)
+    assert "save_renewal" in _calls(_function("_keep"))
 
 
 def test_a_default_page_kept_under_translate_copy_is_not_shown_as_missing() -> None:

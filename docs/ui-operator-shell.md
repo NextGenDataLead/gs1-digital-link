@@ -593,8 +593,10 @@ Import the copy, then look at the **coverage** figures before reading it. The co
 for each run and never stored, so the question is not how much has piled up but whether *this* file
 answers every unit the run will publish. Not every in-scope unit: copy is written for the rows a run
 creates or changes, so an already-live, unchanged unit needs none, and the figures say how many were
-set aside for that reason. Its fingerprint covers `{inputs, language, prompt_version}`, so editing
-one product in the feed leaves that unit uncovered — and an uncovered unit with no producer on this
+set aside for that reason. Its fingerprint covers `{inputs, language, prompt_version}` — the
+inputs *without* net content, dimensions and material, which are the Technische details and not the
+copy (see "Renewing live pages" below) — so editing one product's marketing text leaves that unit
+uncovered — and an uncovered unit with no producer on this
 machine is dropped from the plan (E21). The screen lists those units by GTIN and language, so
 "request fresh copy" is an instruction rather than a hunch.
 
@@ -632,6 +634,41 @@ add a hand-off without removing one.
 > optional, and stayed on the page for a release. The intro of this document was updated in the
 > same change and this section was not, so the doc contradicted itself in two places about the
 > most consequential thing on the screen.
+
+#### Renewing live pages: Specs and Copy
+
+`product_description` is **one** ACF field in three parts: the tagline paragraph and the
+Eigenschappen block (copy, one model call) and the Technische details (net content, dimensions,
+material — assembled from GS1 data). A live page written without new copy keeps the whole field, so
+until this a new net content could reach a live page only by rewriting its copy too: new marketing
+wording nobody asked for, to move one number. And it did not say so — the row read as updated.
+
+So the override offers two **run-wide** boxes, **Specs** and **Copy**, in any combination
+(operator, 2026-12-11), both off. A part renewed alone is spliced into the live description at
+publish time: `run_execute` reads the page by id (no `lang=` — the WPML trap) and
+`lib.description_parts` keeps the other part as the raw HTML the page carries. A description not in
+the generator's shape — edited by hand — is held, never half-rewritten. The choice travels to the
+Publish screen as a sidecar of the saved selection (`lib.renew_choice`), keyed by its sha256 like
+the Data screen's ticks, and becomes `run_plan --renew-gtins … --renew-parts …`.
+
+Decisions that are not obvious from the code:
+
+- **Specs never renew on their own.** A changed net content could be written automatically — no
+  wording moves — but it would still be a live change nobody chose. The plan instead says, on every
+  row that keeps its text, that the Technische details are kept too, and points to Specs.
+- **Tagline and Eigenschappen are not separable.** Same inputs, one call: no change in GS1 makes
+  one stale without the other.
+- **Specs alone keeps a translated page's material line.** Material is translated text, and a run
+  that writes no copy translates nothing; the fresh line would put the Dutch word over a French
+  translation. Net content and dimensions are decoded per language by code, so they always renew.
+- **The explanation is behind the ⓘ, the cost is not.** What Specs and Copy *are* is true every
+  time; "N live pages get new wording" is true today, so it is a band.
+- **Without a key** the panel offers only *Save renewal choice*: Specs writes no text, so it needs
+  none; Copy does, and says so.
+- **The copy fingerprint and `copy_basis` no longer include the specs.** A basis recorded before
+  that is read as current under either formula (`legacy_copy_basis`), so the upgrade does not mark
+  every translated page due. A `generation_results.json` written before it, not yet published, is
+  stale once and has to be generated again.
 
 ### Preflight
 

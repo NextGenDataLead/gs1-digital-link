@@ -38,6 +38,8 @@ from nicegui import ui
 
 from lib.config import ClientConfig, GeneratorConfig
 from lib.gates import Mode
+from lib.records import RENEW_COPY, RENEW_SPECS
+from lib.renew_choice import Renewal
 from ui import DATA_ROOT, content_session, context, env_edit, progress, runner, theme
 
 
@@ -159,6 +161,9 @@ def _live_screen(  # noqa: PLR0913, PLR0915 — the three steps share one set of
     """
     payload: Any = None
     selection: set[str] = set()
+    # Which parts of a ticked live page to renew — one choice for the whole run (operator,
+    # 2026-12-11). Reset with the ticks on every check, like them; what was saved is on disk.
+    renew: dict[str, bool] = {RENEW_SPECS: False, RENEW_COPY: False}
     scope = context.batch_scope(cid, cfg)
     batch = scope.gtins if scope is not None else frozenset()
 
@@ -166,6 +171,7 @@ def _live_screen(  # noqa: PLR0913, PLR0915 — the three steps share one set of
         nonlocal payload
         payload, result = fetched
         selection.clear()
+        renew.update(dict.fromkeys(renew, False))
         status.clear()
         picker.clear()
         everyone.clear()
@@ -189,11 +195,28 @@ def _live_screen(  # noqa: PLR0913, PLR0915 — the three steps share one set of
                     "replaces it.",
                     "quiet",
                 )
-            sync = _generate_panel(cid, generator, ready, selection, refresh)
+            _saved_renewal(cfg)
+        with everyone:
+            parts_row = ui.column().classes("w-full gap-1")
+            warning = theme.band("", "warn")
+        with action:
+            sync = _generate_panel(cid, cfg, generator, ready, selection, renew, warning, refresh)
         with picker:
             boxes = _override(payload, selection, sync)
         with everyone:
-            _include_published(boxes)
+            every = _include_published(boxes)
+        ticks = [*boxes, *([every] if every is not None else [])]
+
+        def parts_changed(part: str, on: bool) -> None:
+            renew[part] = on
+            for box in ticks:
+                box.set_enabled(any(renew.values()))
+            sync()
+
+        with parts_row:
+            _renew_parts(boxes, parts_changed)
+        for box in ticks:
+            box.set_enabled(False)
 
     def draw_review() -> None:
         # Redrawn after every Generate, which ends in ``refresh``: drawn once at page load, the
@@ -235,15 +258,16 @@ def _live_screen(  # noqa: PLR0913, PLR0915 — the three steps share one set of
         # Folded: it is the exception, and a step that opens on a list of tick boxes reads as
         # though they are the step.
         with (
-            ui.expansion("Override: also regenerate products that already have live text")
+            ui.expansion("Override: pick the products with live text to renew")
             .classes("w-full mt-2 fold-tight")
             .props("dense")
         ):
             ui.label(
-                "Those are skipped by default. Tick a product here to include it anyway — for "
-                "text that is live but whose GS1 data has moved since it was written. Nothing on "
-                "this machine can detect that for you: the site can say a tagline exists, never "
-                "which export values produced it. So it is your call, and nothing is ticked."
+                "Those are skipped by default. Choose Specs, Copy or both above, then tick a "
+                "product here to renew it anyway — for a page whose GS1 data has moved since it "
+                "went live. Nothing on this machine can detect that for you: the site can say a "
+                "tagline exists, never which export values produced it. So it is your call, and "
+                "nothing is ticked."
             ).classes("note")
             picker = ui.column().classes("w-full mt-3")
             with picker:
@@ -373,32 +397,85 @@ def _override(payload: Any, selection: set[str], sync: Callable[[], None]) -> li
     return boxes
 
 
-def _include_published(boxes: list[Any]) -> None:
+def _include_published(boxes: list[Any]) -> Any:
     """One box for every product already live with text — unticked, like each of the boxes it sets.
 
     The per-product boxes stay below, folded; this is the same choice made for all of them at
     once (operator, 2026-10-22). Unticked, a live page that changes keeps its text — a new title
-    goes out without rewriting a word of copy. Ticking it replaces the live text of every one.
+    goes out without rewriting a word of copy. Ticked, every one is renewed in the parts chosen
+    above it. Returns the box, or ``None`` when nothing is live.
     """
     if not boxes:
-        return
+        return None
 
     def set_all(on: bool) -> None:
         for box in boxes:
             box.set_value(on)  # each box's own handler updates the selection and the caption
 
-    ui.checkbox(
-        f"Include already-published pages ({len(boxes)}) — replaces the text they have live",
+    return ui.checkbox(
+        f"Renew every product with live text ({len(boxes)})",
         value=False,
         on_change=lambda event: set_all(bool(event.value)),
     )
 
 
-def _generate_panel(
+#: Behind the ⓘ: true every time and needed once (``theme.explanation``). What a choice *costs* on
+#: this run — new wording on N live pages — is not here but in the band beside it.
+_PARTS_EXPLAINED = (
+    "**Specs** are the Technische details: net content, dimensions and material. They come "
+    "straight from the GS1 data, so renewing them changes nothing else on the page. "
+    "**Copy** is the tagline and the Eigenschappen list. The AI writes it, so renewing it gives "
+    "new wording every time. Choose Copy when the marketing text in GS1 (1083 or 1067) has "
+    "changed. Specs alone translates nothing, so a translated page keeps its material line."
+)
+
+
+def _renew_parts(boxes: list[Any], changed: Callable[[str, bool], None]) -> None:
+    """The run-wide choice of what to renew on ticked live pages: Specs, Copy, both, or neither.
+
+    Two boxes rather than one choice of three, so every combination is there (operator,
+    2026-12-11), both unticked: renewing nothing is the default for the same reason the products
+    below are unticked. Until one is ticked the product boxes are greyed out — a tick with nothing
+    to renew would do nothing, silently.
+    """
+    if not boxes:
+        return
+    with ui.element("div").classes("head-row"):
+        ui.label("Renew on live pages:").classes("note")
+        ui.checkbox(
+            "Specs", value=False, on_change=lambda event: changed(RENEW_SPECS, bool(event.value))
+        )
+        ui.checkbox(
+            "Copy", value=False, on_change=lambda event: changed(RENEW_COPY, bool(event.value))
+        )
+        theme.explanation(_PARTS_EXPLAINED, about="Specs and Copy", rich=True)
+
+
+def _saved_renewal(cfg: ClientConfig) -> None:
+    """What Publish will renew, as saved — the screen's own ticks are gone after every check."""
+    saved = context.renewal(cfg)
+    if saved is None:
+        return
+    theme.band(
+        f"Saved for Publish: renew {_named(saved.parts)} on the live pages of "
+        f"{len(saved.gtins)} product(s).",
+        "quiet",
+    )
+
+
+def _named(parts: tuple[str, ...]) -> str:
+    """``("specs", "copy")`` as the screen says it: ``Specs and Copy``."""
+    return " and ".join(part.capitalize() for part in parts)
+
+
+def _generate_panel(  # noqa: PLR0913 — the run's two halves, the choice, and its two outputs
     cid: str,
+    cfg: ClientConfig,
     generator: GeneratorConfig,
     ready: list[str],
     selection: set[str],
+    renew: dict[str, bool],
+    warning: Any,
     refresh: Callable[[], Awaitable[None]],
 ) -> Callable[[], None]:
     """One button for both halves of the run, and the sentence saying what it will do.
@@ -411,6 +488,11 @@ def _generate_panel(
     So the set is the **union**, recomputed at click time rather than captured when the button was
     built, and the caption keeps the two halves visible so a total of 13 is never mistaken for 13
     missing pages. Returns the updater the tick boxes call.
+
+    **The ticked products are written only when Copy is chosen.** The renewal choice itself —
+    which products, which parts — is saved for Publish when the button is pressed
+    (:mod:`lib.renew_choice`): a Specs renewal writes no text, so it has nothing to generate and
+    is carried out when the page is published.
     """
     caption = ui.label("").classes("note mb-2")
     secret = env_edit.describe([generator.api_key_env])[generator.api_key_env]
@@ -418,21 +500,32 @@ def _generate_panel(
         caption.text = ""
         theme.band(
             f"{generator.api_key_env} is not set, so this machine cannot write text at all. Set "
-            "it on the Setup screen.",
+            "it on the Setup screen. Renewing Specs writes no text, and can still be saved.",
             "warn",
         )
-        return lambda: None
+        return _save_only(cfg, selection, renew, warning)
 
     def chosen() -> list[str]:
         """The union, read when the button is pressed — the ticks keep moving until then."""
-        return sorted({*ready, *selection})
+        return sorted({*ready, *(selection if renew[RENEW_COPY] else ())})
 
     async def go() -> None:
         picked = chosen()
+        renewal = _choice(selection, renew)
+        if not _keep(cfg, renewal):
+            return
         if not picked:
-            theme.announce(
-                "Nothing to write", "Nothing needs text, and nothing is ticked.", kind="warn"
-            )
+            if renewal.parts:
+                theme.announce(
+                    "Renewal saved",
+                    f"Publish will renew {_named(renewal.parts)} on the live pages of "
+                    f"{len(renewal.gtins)} product(s). Nothing needed writing.",
+                )
+                await refresh()
+            else:
+                theme.announce(
+                    "Nothing to write", "Nothing needs text, and nothing is ticked.", kind="warn"
+                )
             return
         output: list[str] = []
         result = await runner.stream(runner.run_generate_argv(cid, picked), output.append)
@@ -466,12 +559,95 @@ def _generate_panel(
 
     def sync() -> None:
         total = len(chosen())
-        picked = len(selection)
-        caption.text = f"{total} product(s) will be written: {len(ready)} with no live text" + (
-            f", plus {picked} ticked under Override." if picked else "."
+        renewal = _choice(selection, renew)
+        rewritten = len(renewal.gtins) if renew[RENEW_COPY] else 0
+        caption.text = (
+            f"{total} product(s) will be written: {len(ready)} with no live text"
+            + (f", plus {rewritten} ticked for new Copy." if rewritten else ".")
+            + _renewal_sentence(renewal)
         )
-        button.set_text(f"Generate content for {total} product(s)")
-        button.set_enabled(bool(total))
+        if total:
+            button.set_text(f"Generate content for {total} product(s)")
+        else:
+            button.set_text("Save renewal choice" if renewal.parts else "Generate content")
+        button.set_enabled(bool(total or renewal.parts))
+        _warn_rewording(warning, rewritten)
+
+    sync()
+    return sync
+
+
+def _choice(selection: set[str], renew: dict[str, bool]) -> Renewal:
+    """The renewal the screen shows now: no products unless a part is chosen, and vice versa."""
+    chosen = any(renew.values()) and selection
+    return Renewal(
+        gtins=tuple(sorted(selection)) if chosen else (),
+        specs=renew[RENEW_SPECS],
+        copy=renew[RENEW_COPY],
+    )
+
+
+def _keep(cfg: ClientConfig, renewal: Renewal) -> bool:
+    """Save ``renewal`` for Publish; ``False``, said aloud, when there is no batch to keep it by.
+
+    Saved on every press, an empty choice included: an empty one clears the last, so Publish never
+    renews what this screen no longer shows.
+    """
+    if context.save_renewal(cfg, renewal) or not renewal.parts:
+        return True
+    theme.announce(
+        "Renewal not saved",
+        "There is no saved batch to keep it with. Save the selection on the Data screen first.",
+        kind="warn",
+    )
+    return False
+
+
+def _renewal_sentence(renewal: Renewal) -> str:
+    if not renewal.parts:
+        return ""
+    return (
+        f" Publish renews {_named(renewal.parts)} on the live pages of {len(renewal.gtins)} "
+        "ticked product(s)."
+    )
+
+
+def _warn_rewording(warning: Any, rewritten: int) -> None:
+    """The consequence, on the page rather than behind the ⓘ: live wording that will change."""
+    warning.text = (
+        f"The tagline and Eigenschappen on the live pages of {rewritten} product(s) get new "
+        "wording."
+    )
+    warning.set_visibility(bool(rewritten))
+
+
+def _save_only(
+    cfg: ClientConfig, selection: set[str], renew: dict[str, bool], warning: Any
+) -> Callable[[], None]:
+    """Without a key, the one renewal this machine can still make: Specs, which writes no text."""
+    caption = ui.label("").classes("note mb-2")
+
+    async def go() -> None:
+        renewal = _choice(selection, renew)
+        if _keep(cfg, renewal) and renewal.parts:
+            theme.announce(
+                "Renewal saved",
+                f"Publish will renew {_named(renewal.parts)} on the live pages of "
+                f"{len(renewal.gtins)} product(s).",
+            )
+
+    button = theme.action("Save renewal choice", go)
+
+    def sync() -> None:
+        renewal = _choice(selection, renew)
+        blocked = renew[RENEW_COPY] and bool(renewal.gtins)
+        caption.text = (
+            "Copy needs the key above, so it cannot be renewed on this machine."
+            if blocked
+            else _renewal_sentence(renewal).strip()
+        )
+        button.set_enabled(bool(renewal.parts) and not blocked)
+        _warn_rewording(warning, 0)
 
     sync()
     return sync

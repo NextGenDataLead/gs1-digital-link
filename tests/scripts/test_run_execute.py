@@ -40,6 +40,7 @@ from lib.config import (
 )
 from lib.eligibility import Eligibility
 from lib.errors import MediaIntegrityError, WordPressAPIError
+from lib.generator import _assemble_description
 from lib.input_layout import archive_path
 from lib.issue_report import selection_issues
 from lib.link_set import link_set_hash
@@ -179,6 +180,7 @@ class _Recorder:
         self.term_reads: list[tuple[str, str, str]] = []
         self.alternate_reads: list[tuple[str, str]] = []
         self.scans: list[tuple[str, str]] = []
+        self.page_reads: list[tuple[str, int]] = []
 
 
 def _install(  # noqa: PLR0913 — one knob per failure mode the orchestration has to survive
@@ -196,6 +198,7 @@ def _install(  # noqa: PLR0913 — one knob per failure mode the orchestration h
     site_terms: dict[tuple[str, str], int] | None = None,
     alternates: dict[tuple[str, str], str] | None = None,
     resolver: Callable[[str, str], tuple[int | None, str | None]] | None = None,
+    live_acf: dict[int, dict[str, Any]] | None = None,
 ) -> _Recorder:
     """Patch the two clients with recording fakes.
 
@@ -216,6 +219,9 @@ def _install(  # noqa: PLR0913 — one knob per failure mode the orchestration h
 
     ``alternates`` maps ``(url, language)`` to the hreflang address that page names; anything
     absent is a page with no translation in that language.
+
+    ``live_acf`` maps a page id to the ACF fields ``read_page`` reports for it; anything absent is
+    a page that 404s.
 
     ``resolver`` stands in for the public resolver the post-run scan check asks. By default it
     answers from the last record written for the GTIN, as GS1 does once it has caught up — so no
@@ -275,6 +281,11 @@ def _install(  # noqa: PLR0913 — one knob per failure mode the orchestration h
             if pid is None:
                 return None
             return {"id": pid, "link": _page_url(language or "nl", slug, post_type=post_type)}
+
+        def read_page(self, post_type: str, page_id: int) -> dict[str, Any] | None:
+            rec.page_reads.append((post_type, page_id))
+            acf = (live_acf or {}).get(page_id)
+            return None if acf is None else {"id": page_id, "acf": acf}
 
         def link_translations(self, translations: dict[str, int]) -> None:
             rec.translations.append(translations)
@@ -2903,3 +2914,109 @@ def test_a_links_run_names_the_qr_file_by_gtin14_as_the_qr_only_command_does(
     paths = run_execute._render_qr_for(_make_config(), row)
 
     assert paths == [Path("output") / "acme" / "qr" / f"{GTIN_A}.svg"]
+
+
+# --- Renewing one part of a live page (Content screen: Specs / Copy, operator 2026-12-11) ------
+
+_LIVE_USPS = ["Live slogan", "Live punt"]
+
+
+def _renew_config() -> ClientConfig:
+    cfg = _make_config(generator=GeneratorConfig(enabled=True))
+    acf_map = {"product_title": "generated_tagline", "product_description": "generated_description"}
+    return cfg.model_copy(
+        update={"wordpress": cfg.wordpress.model_copy(update={"acf_map": acf_map})}
+    )
+
+
+def _specs_product(net: str) -> ProductRecord:
+    return _product().model_copy(update={"net_content": net, "extras": {"material": "kunststof"}})
+
+
+def _published(tmp_path: Path) -> int:
+    """Publish GTIN_A's nl page once, so the ledger records it. Returns its page id."""
+    assert _run(tmp_path, "first.json", _with_copy(_row())) == 0
+    page_id = load_state("acme").entries[GTIN_A]["nl"].wp_page_id
+    assert page_id is not None
+    return page_id
+
+
+def _renewing(*parts: str, product: ProductRecord) -> PlanRow:
+    return _row().model_copy(
+        update={
+            "classification": PlanClassification.CHANGED,
+            "keeps_live_copy": "copy" not in parts,
+            "renew": parts,
+            "product": product,
+        }
+    )
+
+
+def test_renewing_specs_writes_the_live_copy_with_new_specs_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    live = _assemble_description(_LIVE_USPS, _specs_product("1 H87"), "nl", "nl")
+    page_id = _page_id(f"p-{GTIN_A}")
+    rec = _install(monkeypatch, _renew_config(), live_acf={page_id: {"product_description": live}})
+    assert _published(tmp_path) == page_id
+
+    code = _run(tmp_path, "renew.json", _renewing("specs", product=_specs_product("2 H87")))
+
+    assert code == 0
+    assert rec.page_reads == [("product", page_id)]
+    acf = rec.wp[-1]["acf"]
+    assert acf["product_description"] == _assemble_description(
+        _LIVE_USPS, _specs_product("2 H87"), "nl", "nl"
+    )
+    assert "product_title" not in acf  # the tagline already on the page stays
+
+
+def test_a_hand_edited_page_is_held_not_half_renewed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    page_id = _page_id(f"p-{GTIN_A}")
+    rec = _install(
+        monkeypatch,
+        _renew_config(),
+        live_acf={page_id: {"product_description": "<p>Handgeschreven</p>"}},
+    )
+    _published(tmp_path)
+    writes = len(rec.wp)
+
+    code = _run(tmp_path, "renew.json", _renewing("specs", product=_specs_product("2 H87")))
+
+    assert code != 0
+    assert len(rec.wp) == writes  # refused before any write
+
+
+def test_renewing_both_parts_reads_no_live_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both parts new: the row carries the whole description, so nothing live is needed."""
+    monkeypatch.chdir(tmp_path)
+    rec = _install(monkeypatch, _renew_config())
+    _published(tmp_path)
+
+    renewing = _renewing("specs", "copy", product=_with_copy(_row()).product)
+    assert _run(tmp_path, "renew.json", renewing) == 0
+
+    assert rec.page_reads == []
+
+
+def test_a_dry_run_names_the_specs_it_would_write_and_reads_no_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    rec = _install(monkeypatch, _renew_config())
+    plan = _write_json(
+        tmp_path / "plan.json", _plan(_renewing("specs", product=_specs_product("2 H87")))
+    )
+
+    with caplog.at_level(logging.INFO):
+        assert run_execute.main(["acme", "--plan", str(plan), "--dry-run"]) == 0
+
+    assert "renew only the Technische details" in caplog.text
+    assert "2 Stuk" in caplog.text
+    assert rec.wp == [] and rec.page_reads == []
